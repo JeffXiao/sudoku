@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <!-- Every icon on a 24x24 viewBox; stroke/fill come from the .ic class
+       in game.css (currentColor), so icons take the button's colour.
+       Add a new icon by adding one symbol here — never paste paths into
+       the HTML. -->
+  <symbol id="reset" viewBox="0 0 24 24">
+    <path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>
+  </symbol>
+  <symbol id="sound-on" viewBox="0 0 24 24">
+    <path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/>
+  </symbol>
+  <symbol id="sound-off" viewBox="0 0 24 24">
+    <path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9l6 6M22 9l-6 6"/>
+  </symbol>
+  <symbol id="pause" viewBox="0 0 24 24">
+    <path d="M9 5v14M15 5v14"/>
+  </symbol>
+  <symbol id="play" viewBox="0 0 24 24">
+    <path d="M7 4l13 8-13 8z"/>
+  </symbol>
+  <symbol id="undo" viewBox="0 0 24 24">
+    <path d="M8 5L3 10l5 5"/><path d="M3 10h11a6 6 0 0 1 0 12h-3"/>
+  </symbol>
+  <symbol id="notes" viewBox="0 0 24 24">
+    <path d="M17 3l4 4L8 20l-5 1 1-5L17 3z"/><path d="M15 5l4 4"/>
+  </symbol>
+  <symbol id="hint" viewBox="0 0 24 24">
+    <path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1-1 2.1h-5c0-1.1-.3-1.6-1-2.1A6 6 0 0 1 12 3z"/>
+  </symbol>
+  <symbol id="solve" viewBox="0 0 24 24">
+    <path d="M5 21V4"/><path d="M5 5h12l-2.5 3.5L17 12H5"/>
+  </symbol>
+  <symbol id="globe" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.7 2.5 4 5.6 4 9s-1.3 6.5-4 9c-2.7-2.5-4-5.6-4-9s1.3-6.5 4-9z"/>
+  </symbol>
+  <symbol id="check" viewBox="0 0 24 24">
+    <path d="M4 12.5l5 5L20 6.5"/>
+  </symbol>
+  <symbol id="close" viewBox="0 0 24 24">
+    <path d="M5 5l14 14M19 5L5 19"/>
+  </symbol>
+  <symbol id="clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+  </symbol>
+</svg>
