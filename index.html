@@ -80,6 +80,19 @@
   </div>
 
   <div class="pad" id="pad"></div>
+
+  <!-- Unit tests: the logic suite (js/tests.js) runs on load
+       and on demand. It builds its own game instances with a silent
+       mock audio engine, so running it never touches the game above. -->
+  <div class="tests-card" id="tests-card">
+    <div class="tests-head">
+      <h2>Unit tests</h2>
+      <span class="tests-summary" id="tests-summary">Not run yet</span>
+    </div>
+    <p class="tests-note">Solver, puzzle generator, storage, translations and game state — every function, branch and boundary the skills require. UI and CSS are checked on the served build instead.</p>
+    <button class="tests-run" id="btn-run-tests">Run all tests</button>
+    <div class="tests-results" id="tests-results"></div>
+  </div>
 </div>
 
 <!-- reset confirm -->
@@ -112,5 +125,6 @@
 <script src="js/view.js"></script>
 <script src="js/drag.js"></script>
 <script src="js/app.js"></script>
+<script src="js/tests.js"></script>
 </body>
 </html>
