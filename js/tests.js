@@ -17,7 +17,39 @@
                 the solution is a valid complete grid, the givens
                 agree with it, the count is exactly one, and the
                 givens count never drops below the table value.
-     I18n     — translation lookup, validation, switching, html lang.
+     Rng      — the swappable random source: seeded sequences are
+                reproducible, and a swap never leaks past its call.
+     Puzzle (seeded) — a numeric seed deals the identical puzzle
+                again (the Daily mechanism), a different seed deals
+                a different one, and seeded puzzles keep the
+                one-solution guarantee.
+     Daily    — date keys (round-trip, invalid keys refused), the
+                date+site seed (same date + same site, same seed;
+                different site or date, different seed), the
+                future/done/playable verdicts, and the Continue
+                walk to the nearest earlier unfinished date.
+     Daily.deal — Daily rounds dealt through the real state owner:
+                same date + site, same board across instances;
+                different site or date, different board; the win
+                reports its date; Practice stays untagged.
+     Player   — the register: add/list, duplicate refusal
+                (case/space-insensitive), the length limit,
+                persistence, and tampered-storage handling — all on
+                a scratch storage key, never the real registry.
+     Gate     — the registration gate: a registered player is never
+                blocked; an unregistered Daily/Practice tap opens
+                the register popup, holds the destination, and
+                cancel drops it.
+     Calendar — the bold-date predicate and the one-highlight
+                landing rules (suggested / chosen dates).
+     Difficulty memory — Daily and Practice remember their own
+                last difficulty, validated at the storage boundary,
+                with the legacy single key as the practice fallback.
+     Nav      — the hash route table and its menu fallback.
+     I18n     — translation lookup, validation, switching, html
+                lang, and en/zh table parity (same keys, same
+                value kinds — a string added to one language only
+                would silently break the other).
      State    — the one state owner through its explicit actions:
                 placement, notes, peer-note clearing, erase, undo
                 (including the 200-step cap), hints, the latched
@@ -35,10 +67,17 @@
 
    Safety of running the suite on the live page: state tests build
    their OWN game instances with a silent mock audio engine, so the
-   player's game on screen is never touched. The suite does save and
-   restore the two real localStorage keys (difficulty, language)
-   around the run, because newGame()/I18n.set() persist as a side
-   effect and a test run must not change the player's settings.
+   player's game on screen is never touched. The suite saves and
+   restores every real localStorage key it could disturb (language,
+   the per-mode difficulties and the legacy difficulty key, the
+   Daily done-set, the player registry) around the run, because
+   actions under test persist as a side effect and a test run must
+   not change the player's settings. Two HARD RULES keep the real
+   data safe even so: the Daily tests never mark a real date done
+   (markDone is only ever called with invalid keys, which it must
+   refuse), and the Player tests run on a scratch registry key —
+   the real registry is only ever read, by the gate tests, whose
+   expectations branch on whether this device is registered.
    ===================================================================== */
 (function () {
   const Sudoku = window.Sudoku = window.Sudoku || {};
@@ -925,13 +964,804 @@
     assertFalse(g.getState().paused);
   });
 
+  /* ================= Rng =================
+     The swappable random source (rng.js): Practice draws from
+     Math.random, Daily from a seeded source, and the swap must
+     never leak — a seeded source left installed after a Daily
+     deal would make every later Practice puzzle deterministic. */
+  test("Rng", "a seeded source reproduces its sequence exactly", function () {
+    const a = Sudoku.Rng.seededRandom(42), b = Sudoku.Rng.seededRandom(42);
+    for (let i = 0; i < 10; i++) assertEqual(a(), b(), "draw " + i);
+  });
+  test("Rng", "seeded draws stay inside [0, 1)", function () {
+    const src = Sudoku.Rng.seededRandom(7);
+    for (let i = 0; i < 200; i++) {
+      const v = src();
+      assertTrue(v >= 0 && v < 1, "draw " + i + " was " + v);
+    }
+  });
+  test("Rng", "different seeds produce different sequences", function () {
+    const a = Sudoku.Rng.seededRandom(1), b = Sudoku.Rng.seededRandom(2);
+    const seqA = [a(), a(), a(), a(), a()], seqB = [b(), b(), b(), b(), b()];
+    assertTrue(JSON.stringify(seqA) !== JSON.stringify(seqB));
+  });
+  test("Rng", "withRandomSource runs the call on the swapped source and returns its value", function () {
+    function draw3() { return [Sudoku.Rng.random(), Sudoku.Rng.random(), Sudoku.Rng.random()]; }
+    const first = Sudoku.Rng.withRandomSource(Sudoku.Rng.seededRandom(99), draw3);
+    const second = Sudoku.Rng.withRandomSource(Sudoku.Rng.seededRandom(99), draw3);
+    assertDeepEqual(second, first, "the same seed inside the swap deals the same draws");
+    const direct = Sudoku.Rng.seededRandom(99);
+    assertDeepEqual(first, [direct(), direct(), direct()],
+      "inside the swap, Rng.random IS the seeded source");
+  });
+  test("Rng", "withRandomSource restores the previous source even when the call throws", function () {
+    let threw = false;
+    try {
+      Sudoku.Rng.withRandomSource(Sudoku.Rng.seededRandom(5), function () { throw new Error("boom"); });
+    } catch (e) { threw = true; }
+    assertTrue(threw, "the throw propagates");
+    /* After the failed swap the source must be the live one again:
+       a fresh seeded swap still reproduces, and plain draws are
+       still numbers in range (not a stuck seeded sequence). */
+    const v = Sudoku.Rng.random();
+    assertTrue(typeof v === "number" && v >= 0 && v < 1);
+    const again = Sudoku.Rng.withRandomSource(Sudoku.Rng.seededRandom(5), function () { return Sudoku.Rng.random(); });
+    assertEqual(again, Sudoku.Rng.seededRandom(5)(), "a later swap still starts its seed from the top");
+  });
+
+  /* ================= Puzzle, seeded =================
+     generate(difficulty, seed) is the Daily mechanism: the whole
+     verified-generation loop runs on the seeded source, so the
+     deal is reproducible down to the last given — and it must
+     keep the one-solution guarantee while doing so. */
+  test("Puzzle.seeded", "the same seed deals the identical puzzle and solution twice", function () {
+    const a = Sudoku.Puzzle.generate("easy", 20261128);
+    const b = Sudoku.Puzzle.generate("easy", 20261128);
+    assertDeepEqual(b.puzzle, a.puzzle);
+    assertDeepEqual(b.solution, a.solution);
+  });
+  test("Puzzle.seeded", "different seeds deal different puzzles", function () {
+    const a = Sudoku.Puzzle.generate("easy", 1);
+    const b = Sudoku.Puzzle.generate("easy", 2);
+    assertTrue(JSON.stringify(a.puzzle) !== JSON.stringify(b.puzzle));
+  });
+  test("Puzzle.seeded", "a seeded puzzle keeps the one-solution guarantee and the givens floor", function () {
+    ["easy", "medium"].forEach(function (difficulty) {
+      const out = Sudoku.Puzzle.generate(difficulty, 777);
+      assertTrue(isValidCompleteGrid(out.solution), difficulty + " solution is valid");
+      assertEqual(Solver.countSolutions(copyGrid(out.puzzle), 2), 1, difficulty + " has exactly one solution");
+      assertAtLeast(countGivens(out.puzzle), Config.GIVENS[difficulty], difficulty + " givens floor");
+    });
+  });
+  test("Puzzle.seeded", "a seeded Expert puzzle is uniquely solvable too", function () {
+    const out = Sudoku.Puzzle.generate("expert", 31337);
+    assertEqual(Solver.countSolutions(copyGrid(out.puzzle), 2), 1);
+    assertAtLeast(countGivens(out.puzzle), Config.GIVENS.expert);
+  });
+  test("Puzzle.seeded", "a non-numeric seed is ignored and a normal puzzle is dealt", function () {
+    const out = Sudoku.Puzzle.generate("easy", null);
+    assertTrue(isValidCompleteGrid(out.solution));
+    assertEqual(Solver.countSolutions(copyGrid(out.puzzle), 2), 1);
+  });
+
+  /* ================= Daily: keys and seeds =================
+     The Daily module's key arithmetic and the date+site seed.
+     HARD RULE for this suite: nothing here may mark a real date
+     done — markDone is only ever called with invalid keys, which
+     it must refuse quietly, so the device's real finished set is
+     never changed by a test. */
+  function dayKeyOffset(offsetDays) {
+    const date = new Date();
+    date.setDate(date.getDate() + offsetDays);
+    return Sudoku.Daily.keyForDate(date);
+  }
+  test("Daily", "date keys round-trip through keyForDate and dateForKey", function () {
+    ["2028-02-29", "2026-12-31", "2027-01-01", "2026-11-28", "2027-06-15"].forEach(function (key) {
+      const date = Sudoku.Daily.dateForKey(key);
+      assertTrue(!!date, key + " parses to a date");
+      assertEqual(Sudoku.Daily.keyForDate(date), key, key + " round-trips");
+      assertEqual(date.getFullYear(), Number(key.slice(0, 4)), key + " year");
+      assertEqual(date.getMonth() + 1, Number(key.slice(5, 7)), key + " month");
+      assertEqual(date.getDate(), Number(key.slice(8, 10)), key + " day");
+    });
+    assertEqual(Sudoku.Daily.keyForDate(new Date(2028, 1, 29)), "2028-02-29", "the 2028 leap day keys correctly");
+    assertEqual(Sudoku.Daily.keyForDate(new Date(2026, 11, 31)), "2026-12-31", "New Year's Eve keys correctly");
+    assertEqual(Sudoku.Daily.keyForDate(new Date(2027, 0, 1)), "2027-01-01", "New Year's Day keys correctly");
+  });
+  test("Daily", "dateForKey returns null for keys that are not real, zero-padded dates", function () {
+    [null, undefined, "", "2026-02-30", "2026-13-01", "2026-00-10",
+     "2026-1-5", "2026-01-5", "2026/01/05", "20260105", "2026-01-05-06",
+     " 2026-01-05", 20260105, "2026-01-05\n"].forEach(function (key) {
+      assertEqual(Sudoku.Daily.dateForKey(key), null,
+        "dateForKey(" + JSON.stringify(key) + ") is null");
+    });
+  });
+  test("Daily", "the Daily seed mixes the date with the site: same date and site, same seed", function () {
+    const seed = Sudoku.Daily.seedFor("2026-11-28", "site-one.example");
+    assertTrue(typeof seed === "number" && isFinite(seed), "a real date on a named site seeds a number");
+    assertEqual(Sudoku.Daily.seedFor("2026-11-28", "site-one.example"), seed,
+      "the same date on the same site seeds the same number again");
+    assertEqual(Sudoku.Daily.seedForKey("2026-11-28"), Sudoku.Daily.seedFor("2026-11-28", Sudoku.Daily.siteKey()),
+      "seedForKey is seedFor with this page's own site filled in");
+    assertEqual(Sudoku.Daily.seedForKey("2026-11-28"), Sudoku.Daily.seedForKey("2026-11-28"),
+      "seedForKey is stable across calls, so two visits deal alike");
+  });
+  test("Daily", "a different site or a different date seeds a different number", function () {
+    ["2026-11-28", "2026-11-29", "2026-12-01", "2027-01-01", "2028-02-29"].forEach(function (key) {
+      assertTrue(Sudoku.Daily.seedFor(key, "site-one.example") !== Sudoku.Daily.seedFor(key, "site-two.example"),
+        key + " seeds differently on site-two.example than on site-one.example");
+    });
+    assertTrue(Sudoku.Daily.seedFor("2026-11-28", "site-one.example") !== Sudoku.Daily.seedFor("2026-11-29", "site-one.example"),
+      "the next date seeds a different number on the same site");
+    assertTrue(Sudoku.Daily.seedFor("2026-11-28", "site-one.example") !== Sudoku.Daily.seedFor("2027-11-28", "site-one.example"),
+      "the same day a year later seeds a different number");
+    assertTrue(Sudoku.Daily.seedFor("2026-11-28", "site-one.example") !== Sudoku.Daily.seedFor("2026-11-28", ""),
+      "a named site seeds differently from a local file's empty site key");
+  });
+  test("Daily", "a key that is not a real date seeds nothing", function () {
+    assertEqual(Sudoku.Daily.seedForKey("not-a-date"), null, "a garbage key seeds nothing");
+    assertEqual(Sudoku.Daily.seedForKey("2026-02-30"), null, "a nonexistent date seeds nothing");
+    assertEqual(Sudoku.Daily.seedForKey(""), null, "an empty key seeds nothing");
+    assertEqual(Sudoku.Daily.seedFor("2026-02-30", "site-one.example"), null,
+      "the pure form refuses a nonexistent date too, on any site");
+  });
+  test("Daily", "isFutureKey is false for yesterday and today and true for tomorrow", function () {
+    assertFalse(Sudoku.Daily.isFutureKey(dayKeyOffset(-1)), "yesterday is not future");
+    assertFalse(Sudoku.Daily.isFutureKey(dayKeyOffset(0)), "today is not future");
+    assertTrue(Sudoku.Daily.isFutureKey(dayKeyOffset(1)), "tomorrow is future");
+    assertEqual(Sudoku.Daily.todayKey(), dayKeyOffset(0), "todayKey is today's key");
+  });
+  test("Daily", "isPlayable refuses future and invalid keys, and a past key is playable exactly when not done", function () {
+    assertFalse(Sudoku.Daily.isPlayable(dayKeyOffset(1)), "a future date cannot be played");
+    assertFalse(Sudoku.Daily.isPlayable("not-a-date"), "an invalid key cannot be played");
+    assertFalse(Sudoku.Daily.isPlayable("2026-02-30"), "a nonexistent date cannot be played");
+    const yesterday = dayKeyOffset(-1);
+    assertEqual(Sudoku.Daily.isPlayable(yesterday), !Sudoku.Daily.isDone(yesterday),
+      "yesterday is playable exactly when it is not finished");
+  });
+  test("Daily", "isDone is false for an invalid key, and markDone with an invalid key does not throw", function () {
+    assertFalse(Sudoku.Daily.isDone("not-a-date"), "an invalid key is not done");
+    assertFalse(Sudoku.Daily.isDone("2026-02-30"), "a nonexistent date is not done");
+    let threw = false;
+    try {
+      Sudoku.Daily.markDone("not-a-date");
+      Sudoku.Daily.markDone("2026-02-30");
+      Sudoku.Daily.markDone("");
+    } catch (error) { threw = true; }
+    assertFalse(threw, "markDone refuses invalid keys without throwing");
+    assertFalse(Sudoku.Daily.isDone("not-a-date"), "nothing was marked done");
+  });
+
+  /* ================= Daily: the Continue walk =================
+     After a Daily round is completed, Continue takes the player
+     back to the calendar landed on the nearest earlier unfinished
+     date. The walk is Daily.previousUnfinishedBefore (the pure
+     core of previousUnfinishedKey); nextDateToPlayFrom is the
+     same choice a plain calendar opening makes. Both are pinned
+     here against fixed finished sets, never the device's real
+     one. */
+  function doneSetPredicate(keys) {
+    const set = {};
+    keys.forEach(function (k) { set[k] = true; });
+    return function (key) { return !!set[key]; };
+  }
+  function previousUnfinished(fromKey, doneKeys) {
+    return Sudoku.Daily.previousUnfinishedBefore(fromKey, doneSetPredicate(doneKeys));
+  }
+  test("Daily.walk", "the day before a completed date is next when it is unpracticed", function () {
+    assertEqual(previousUnfinished("2026-11-28", ["2026-11-28"]), "2026-11-27");
+    assertEqual(previousUnfinished("2026-11-28", []), "2026-11-27",
+      "the finished set is not even consulted for the first step back");
+  });
+  test("Daily.walk", "a run of finished days is skipped to the first unfinished one", function () {
+    assertEqual(previousUnfinished("2026-11-28", ["2026-11-27", "2026-11-26"]), "2026-11-25");
+    assertEqual(previousUnfinished("2026-11-28", ["2026-11-27", "2026-11-26", "2026-11-25", "2026-11-24"]), "2026-11-23");
+  });
+  test("Daily.walk", "the walk crosses month and year boundaries", function () {
+    assertEqual(previousUnfinished("2026-12-01", []), "2026-11-30", "December 1st steps back to November 30th");
+    assertEqual(previousUnfinished("2027-01-01", []), "2026-12-31", "New Year's Day steps back into the old year");
+    assertEqual(previousUnfinished("2027-01-01", ["2026-12-31", "2026-12-30"]), "2026-12-29",
+      "finished days across the boundary are skipped too");
+  });
+  test("Daily.walk", "the walk lands on the leap day in a leap year and on Feb 28 otherwise", function () {
+    assertEqual(previousUnfinished("2028-03-01", []), "2028-02-29");
+    assertEqual(previousUnfinished("2027-03-01", []), "2027-02-28");
+  });
+  test("Daily.walk", "an invalid starting key walks nowhere", function () {
+    assertEqual(previousUnfinished("not-a-date", []), null);
+    assertEqual(previousUnfinished("2026-02-30", []), null);
+    assertEqual(previousUnfinished("", []), null);
+  });
+  test("Daily.walk", "when every day in the lookback is finished there is nothing to point at", function () {
+    assertEqual(Sudoku.Daily.previousUnfinishedBefore("2026-11-28", function () { return true; }), null,
+      "a fully finished year behind the date returns null (the walk is bounded, never endless)");
+  });
+  test("Daily.walk", "nextDateToPlay is today while today is unfinished", function () {
+    assertEqual(Sudoku.Daily.nextDateToPlayFrom(doneSetPredicate([])), Sudoku.Daily.todayKey());
+    assertEqual(Sudoku.Daily.nextDateToPlayFrom(doneSetPredicate([dayKeyOffset(-1)])), Sudoku.Daily.todayKey(),
+      "finished earlier days do not distract from today");
+  });
+  test("Daily.walk", "once today is finished, nextDateToPlay steps back to the nearest unfinished day", function () {
+    assertEqual(Sudoku.Daily.nextDateToPlayFrom(doneSetPredicate([dayKeyOffset(0)])), dayKeyOffset(-1));
+    assertEqual(
+      Sudoku.Daily.nextDateToPlayFrom(doneSetPredicate([dayKeyOffset(0), dayKeyOffset(-1), dayKeyOffset(-2)])),
+      dayKeyOffset(-3), "finished days are skipped in order");
+  });
+  test("Daily.walk", "nextDateToPlay is null when today and the whole lookback are finished", function () {
+    assertEqual(Sudoku.Daily.nextDateToPlayFrom(function () { return true; }), null);
+  });
+  test("Daily.walk", "the live nextDateToPlay agrees with the predicate form on the real done-set", function () {
+    assertEqual(Sudoku.Daily.nextDateToPlay(), Sudoku.Daily.nextDateToPlayFrom(Sudoku.Daily.isDone));
+    assertEqual(Sudoku.Daily.previousUnfinishedKey(dayKeyOffset(0)),
+      Sudoku.Daily.previousUnfinishedBefore(dayKeyOffset(0), Sudoku.Daily.isDone));
+  });
+
+  /* ================= Daily.deal: rounds through the state owner ===
+     A real game wired the way app.js wires the live one, except
+     the seed lookup is bound to a fixed fake site, so the two
+     halves of the rule — same date + same site, same board;
+     different site or date, different board — are pinned exactly. */
+  function makeDailyGame(site, onDailyWin) {
+    const audio = mockAudio();
+    return Sudoku.createGame({
+      audio: audio,
+      initialDifficulty: "medium",
+      dailySeedForKey: function (key) { return Sudoku.Daily.seedFor(key, site); },
+      onDailyWin: onDailyWin || null
+    });
+  }
+  function boardOf(game) { return JSON.stringify(game.getState().board); }
+  test("Daily.deal", "opening the same Daily date again deals the same board — across instances too", function () {
+    const first = makeDailyGame("site-one.example");
+    first.newGame("medium", "2026-11-28");
+    assertEqual(first.getState().dailyKey, "2026-11-28",
+      "the deal still carries the date key, so a win would mark that day finished");
+    const board = boardOf(first);
+    first.newGame("medium", "2026-11-28");
+    assertEqual(boardOf(first), board, "reopening the date in the same visit deals the identical board");
+    const secondVisit = makeDailyGame("site-one.example");
+    secondVisit.newGame("medium", "2026-11-28");
+    assertEqual(boardOf(secondVisit), board,
+      "a fresh game instance deals the identical board (a later visit, another device on this site)");
+  });
+  test("Daily.deal", "a different date deals a different board on the same site", function () {
+    const g = makeDailyGame("site-one.example");
+    g.newGame("medium", "2026-11-28");
+    const board = boardOf(g);
+    g.newGame("medium", "2026-11-29");
+    assertTrue(boardOf(g) !== board, "2026-11-29 does not deal 2026-11-28's board");
+  });
+  test("Daily.deal", "the same date deals a different board on another site", function () {
+    const one = makeDailyGame("site-one.example");
+    one.newGame("medium", "2026-11-28");
+    const two = makeDailyGame("site-two.example");
+    two.newGame("medium", "2026-11-28");
+    assertTrue(boardOf(one) !== boardOf(two),
+      "2026-11-28 on site-two.example is not 2026-11-28 on site-one.example");
+    const oneAgain = makeDailyGame("site-one.example");
+    oneAgain.newGame("medium", "2026-11-28");
+    assertEqual(boardOf(oneAgain), boardOf(one), "each site is stable for itself, like the real one");
+  });
+  test("Daily.deal", "a Practice deal carries no date key and repeated deals differ", function () {
+    const g = makeDailyGame("site-one.example");
+    const boards = {};
+    let distinct = 0;
+    for (let i = 0; i < 5; i++) {
+      g.newGame("medium");
+      assertEqual(g.getState().dailyKey, null, "a practice deal carries no date key");
+      const b = boardOf(g);
+      if (!boards[b]) { boards[b] = true; distinct++; }
+    }
+    assertTrue(distinct > 1, "five practice deals dealt more than one distinct board (found " + distinct + ")");
+  });
+  test("Daily.deal", "re-dealing a Daily round at another difficulty keeps the date", function () {
+    const g = makeDailyGame("site-one.example");
+    g.newGame("medium", "2026-11-28");
+    const mediumBoard = boardOf(g);
+    g.newGame("easy", "2026-11-28");
+    const s = g.getState();
+    assertEqual(s.dailyKey, "2026-11-28", "the round still belongs to the same date");
+    assertEqual(s.difficulty, "easy");
+    assertAtLeast(filledCount(s), Config.GIVENS.easy, "the re-deal is at the new difficulty's givens");
+    assertTrue(boardOf(g) !== mediumBoard, "the difficulty is part of the deal, so the board changes");
+  });
+  test("Daily.deal", "reset keeps the Daily round on its date and restores its givens", function () {
+    const g = makeDailyGame("site-one.example");
+    g.newGame("easy", "2026-11-28");
+    const start = boardOf(g);
+    const idx = firstIndexWhere(g.getState(), function (i, s) { return !s.given[i]; });
+    g.selectCell(idx); g.placeNumber(4);
+    g.resetGame();
+    assertEqual(g.getState().dailyKey, "2026-11-28", "the retried round still belongs to the same date");
+    assertEqual(boardOf(g), start, "reset restarts the same Daily arrangement, never a re-deal");
+  });
+  test("Daily.deal", "winning a Daily round reports its date exactly once and flags the Daily win", function () {
+    const wins = [];
+    const g = makeDailyGame("site-one.example", function (key) { wins.push(key); });
+    g.newGame("easy", "2026-11-28");
+    const sol = solutionOf(g);
+    const s0 = g.getState();
+    for (let i = 0; i < 81; i++) {
+      if (!s0.given[i]) { g.selectCell(i); g.placeNumber(sol[i]); }
+    }
+    const s = g.getState();
+    assertEqual(s.result, "win");
+    assertTrue(s.isDailyWin, "the view's Continue state keys off isDailyWin");
+    assertDeepEqual(wins, ["2026-11-28"], "onDailyWin fired once, with the round's date");
+  });
+  test("Daily.deal", "winning a Practice round reports no date", function () {
+    const wins = [];
+    const audio = mockAudio();
+    const g = Sudoku.createGame({
+      audio: audio, initialDifficulty: "easy",
+      dailySeedForKey: function (key) { return Sudoku.Daily.seedFor(key, "site-one.example"); },
+      onDailyWin: function (key) { wins.push(key); }
+    });
+    g.newGame("easy");
+    const sol = solutionOf(g);
+    const s0 = g.getState();
+    for (let i = 0; i < 81; i++) {
+      if (!s0.given[i]) { g.selectCell(i); g.placeNumber(sol[i]); }
+    }
+    assertEqual(g.getState().result, "win");
+    assertFalse(g.getState().isDailyWin, "a practice win is not a Daily win");
+    assertDeepEqual(wins, [], "onDailyWin never fired");
+  });
+  test("Daily.deal", "losing a Daily round reports nothing and is not a Daily win", function () {
+    const wins = [];
+    const g = makeDailyGame("site-one.example", function (key) { wins.push(key); });
+    g.newGame("easy", "2026-11-28");
+    const sol = solutionOf(g);
+    const s0 = g.getState();
+    /* Fill the board with the solution everywhere except the
+       first blank, which gets a deliberately different number —
+       the full board then cannot match, whatever the solution. */
+    const blanks = [];
+    for (let i = 0; i < 81; i++) if (!s0.given[i]) blanks.push(i);
+    const wrongCell = blanks[0];
+    const wrongValue = sol[wrongCell] % 9 + 1; /* always a different 1-9 */
+    for (let j = 0; j < blanks.length; j++) {
+      const i = blanks[j];
+      g.selectCell(i);
+      g.placeNumber(i === wrongCell ? wrongValue : sol[i]);
+    }
+    assertEqual(g.getState().result, "lose");
+    assertFalse(g.getState().isDailyWin);
+    assertDeepEqual(wins, [], "a lost date is NOT finished — it stays playable for a retry");
+  });
+
+  /* ================= Player: the register =================
+     The registry factory exercised directly, on a scratch storage
+     key of its own. HARD RULES for this suite: the player's real
+     registry (Sudoku.Player, on the real key) is never written —
+     every registry here lives on PLAYER_TEST_KEY, and the key is
+     removed again when the suite's work is done. Fixtures use
+     obviously fake names only. */
+  const PLAYER_TEST_KEY = "sudoku-test-player-registry";
+  function freshRegistry() {
+    localStorage.removeItem(PLAYER_TEST_KEY);
+    return Sudoku.createPlayerRegistry(PLAYER_TEST_KEY);
+  }
+  function registryWithRaw(raw) {
+    if (raw === null) localStorage.removeItem(PLAYER_TEST_KEY);
+    else localStorage.setItem(PLAYER_TEST_KEY, raw);
+    return Sudoku.createPlayerRegistry(PLAYER_TEST_KEY);
+  }
+  test("Player", "a fresh registry is empty and takes no name as taken", function () {
+    const reg = freshRegistry();
+    assertDeepEqual(reg.list(), []);
+    assertFalse(reg.isTaken("Test Player"));
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "add registers a name and returns it cleaned", function () {
+    const reg = freshRegistry();
+    assertEqual(reg.add("Test Player"), "Test Player");
+    assertDeepEqual(reg.list(), ["Test Player"]);
+    assertEqual(reg.add("  Padded Name  "), "Padded Name", "surrounding spaces are trimmed on the way in");
+    assertDeepEqual(reg.list(), ["Test Player", "Padded Name"], "names list oldest first");
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "a duplicate name is refused — exactly, in another case, and padded", function () {
+    const reg = freshRegistry();
+    reg.add("Test Player");
+    assertEqual(reg.add("Test Player"), null, "the same name again is refused");
+    assertEqual(reg.add("test player"), null, "a different case is the same name");
+    assertEqual(reg.add("  TEST PLAYER  "), null, "padding and case together still match");
+    assertDeepEqual(reg.list(), ["Test Player"], "nothing extra was saved");
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "isTaken ignores case and surrounding spaces, and an empty name is never taken", function () {
+    const reg = freshRegistry();
+    reg.add("Test Player");
+    assertTrue(reg.isTaken("Test Player"));
+    assertTrue(reg.isTaken("tEsT pLaYeR"));
+    assertTrue(reg.isTaken("   Test Player   "));
+    assertFalse(reg.isTaken("Other Player"));
+    assertFalse(reg.isTaken(""), "an empty name is not a registration");
+    assertFalse(reg.isTaken("   "));
+    assertFalse(reg.isTaken(null));
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "an empty or missing name cannot be registered", function () {
+    const reg = freshRegistry();
+    assertEqual(reg.add(""), null);
+    assertEqual(reg.add("     "), null, "spaces alone are not a name");
+    assertEqual(reg.add(null), null);
+    assertEqual(reg.add(undefined), null);
+    assertDeepEqual(reg.list(), []);
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "an overlong name is sliced to the limit, and isTaken agrees on the sliced form", function () {
+    const reg = freshRegistry();
+    const long = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; /* 36 chars, limit is 24 */
+    const saved = reg.add(long);
+    assertEqual(saved.length, Config.PLAYER_NAME_MAX_LENGTH);
+    assertEqual(saved, long.slice(0, Config.PLAYER_NAME_MAX_LENGTH));
+    assertTrue(reg.isTaken(long), "the raw overlong input still reads as taken — add and isTaken clean alike");
+    assertEqual(reg.add(long), null, "and it cannot be registered twice");
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "registered names persist: a second registry on the same key reads them back", function () {
+    const first = freshRegistry();
+    first.add("Persisted Person");
+    first.add("Second Person");
+    const second = Sudoku.createPlayerRegistry(PLAYER_TEST_KEY);
+    assertDeepEqual(second.list(), ["Persisted Person", "Second Person"]);
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "list returns a copy — mutating it cannot corrupt the registry", function () {
+    const reg = freshRegistry();
+    reg.add("Test Player");
+    const copy = reg.list();
+    copy.push("Intruder");
+    copy[0] = "Replaced";
+    assertDeepEqual(reg.list(), ["Test Player"]);
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "tampered storage never becomes a registration", function () {
+    assertDeepEqual(registryWithRaw("42").list(), [], "a bare JSON number is not a name");
+    assertDeepEqual(registryWithRaw("{\"a\":1}").list(), [], "a JSON object is not a name");
+    assertDeepEqual(registryWithRaw("\"quoted\"").list(), [], "a quoted JSON string is not promoted to a name");
+    assertDeepEqual(registryWithRaw("[1, 2, null]").list(), [], "non-string array entries are dropped");
+    assertDeepEqual(registryWithRaw("{broken json").list(), [], "JSON-shaped garbage is not a name");
+    assertDeepEqual(registryWithRaw("[\"Real Name\", 7, null]").list(), ["Real Name"],
+      "real string entries survive, the rest are dropped");
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+  test("Player", "a lone plain name from an earlier build still counts as registered", function () {
+    assertDeepEqual(registryWithRaw("Solo Name").list(), ["Solo Name"]);
+    localStorage.removeItem(PLAYER_TEST_KEY);
+  });
+
+  /* ================= Gate: registration required =================
+     Playing requires a name registered on this device: while none
+     is saved, tapping Daily or Practice pops up Register instead
+     of entering the mode, and the tapped mode waits as the
+     pending destination until a name is saved (cancel drops it).
+     The gate is Sudoku.RegistrationGate in app.js; the cards'
+     click handlers and nav.js both go through it. These tests
+     branch on this device's real registration state, like the
+     rules they pin: a registered device takes the first test, an
+     unregistered one the rest. */
+  function gate() { return Sudoku.RegistrationGate; }
+  function registerOverlayEl() { return document.getElementById("register-overlay"); }
+  function menuCard(href) {
+    return document.querySelector('.menu-card[href="' + href + '"]');
+  }
+  function cancelPopup() {
+    const cancel = document.getElementById("register-cancel");
+    if (cancel) cancel.click();
+  }
+  test("Gate", "the gate exists and its verdict matches the registry", function () {
+    assertTrue(!!gate(), "Sudoku.RegistrationGate is exposed by app.js");
+    assertEqual(typeof gate().requireRegistration, "function", "the gate can be asked");
+    assertEqual(gate().isRegistered(), Sudoku.Player.list().length > 0,
+      "isRegistered is true exactly when a name is registered on this device");
+  });
+  test("Gate", "a registered player is never blocked and no popup opens", function () {
+    if (!gate().isRegistered()) return; /* the unregistered branch is pinned by the tests below */
+    assertFalse(gate().requireRegistration({ type: "calendar" }), "Daily is not blocked");
+    assertFalse(gate().requireRegistration({ type: "practice" }), "Practice is not blocked");
+    const overlay = registerOverlayEl();
+    if (overlay) assertFalse(overlay.classList.contains("show"), "the register popup stayed closed");
+    assertEqual(gate().pendingDestination(), null, "no destination is left waiting");
+  });
+  test("Gate", "an unregistered tap on Daily opens Register instead of the calendar", function () {
+    if (gate().isRegistered()) return; /* registered devices take the branch above */
+    const card = menuCard("#/calendar");
+    const overlay = registerOverlayEl();
+    if (!card || !overlay) return;
+    card.click();
+    assertTrue(overlay.classList.contains("show"), "the register popup opened");
+    assertTrue(window.location.hash !== "#/calendar", "the tap did not navigate to the calendar");
+    const pending = gate().pendingDestination();
+    assertTrue(!!pending && pending.type === "calendar", "Daily waits as the pending destination");
+    cancelPopup();
+    assertFalse(overlay.classList.contains("show"), "cancel closes the popup");
+    assertEqual(gate().pendingDestination(), null, "cancel drops the waiting destination");
+  });
+  test("Gate", "an unregistered tap on Practice opens Register instead of the game", function () {
+    if (gate().isRegistered()) return;
+    const card = menuCard("#/game");
+    const overlay = registerOverlayEl();
+    if (!card || !overlay) return;
+    card.click();
+    assertTrue(overlay.classList.contains("show"), "the register popup opened");
+    assertTrue(window.location.hash !== "#/game", "the tap did not navigate to the game");
+    const pending = gate().pendingDestination();
+    assertTrue(!!pending && pending.type === "practice", "Practice waits as the pending destination");
+    cancelPopup();
+    assertFalse(overlay.classList.contains("show"), "cancel closes the popup");
+    assertEqual(gate().pendingDestination(), null, "cancel drops the waiting destination");
+  });
+  test("Gate", "an empty name cannot pass the gate: the popup stays open on the error", function () {
+    if (gate().isRegistered()) return;
+    const card = menuCard("#/game");
+    const overlay = registerOverlayEl();
+    const form = document.getElementById("register-form");
+    const input = document.getElementById("player-name-input");
+    const error = document.getElementById("register-error");
+    if (!card || !overlay || !form || !input || !error) return;
+    card.click();
+    assertTrue(overlay.classList.contains("show"), "the register popup opened");
+    input.value = "";
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else form.dispatchEvent(new Event("submit", { cancelable: true }));
+    assertTrue(overlay.classList.contains("show"), "the popup stays open — no name, no game");
+    assertFalse(error.classList.contains("hidden"), "the empty-name error shows inside the popup");
+    assertEqual(error.textContent, Sudoku.I18n.t("registerEmpty"), "the error is the empty-name message");
+    const pending = gate().pendingDestination();
+    assertTrue(!!pending && pending.type === "practice", "the destination still waits behind the popup");
+    cancelPopup();
+  });
+  test("Gate", "the gate call behind a Daily date tap blocks and holds the date", function () {
+    if (gate().isRegistered()) return;
+    /* Sudoku.playDaily and nav.js enter a mode through exactly
+       this call; the test drives the call itself rather than
+       playDaily, whose trip back to the menu would navigate the
+       page mid-run. */
+    const overlay = registerOverlayEl();
+    if (!overlay) return;
+    assertTrue(gate().requireRegistration({ type: "daily", key: "2026-11-28" }),
+      "the gate blocked the entry");
+    assertTrue(overlay.classList.contains("show"), "the register popup opened");
+    const pending = gate().pendingDestination();
+    assertTrue(!!pending && pending.type === "daily" && pending.key === "2026-11-28",
+      "the tapped date waits as the pending destination");
+    cancelPopup();
+    assertEqual(gate().pendingDestination(), null, "cancel drops the waiting date");
+  });
+
+  /* ================= Calendar =================
+     The bold-date predicate (the real one the renderer uses) and
+     the one-highlight landing rules: a plain opening suggests the
+     next date to play, a Continue target outranks it, and a
+     chosen date is kept until cleared. */
+  test("Calendar", "isPastOrTodayOn: today and earlier are emphasized, future dates are not", function () {
+    const reference = new Date(2026, 10, 28); /* Nov 28, 2026 */
+    assertTrue(Sudoku.Calendar.isPastOrTodayOn(new Date(2026, 10, 28), reference), "the day itself counts");
+    assertTrue(Sudoku.Calendar.isPastOrTodayOn(new Date(2026, 10, 27), reference), "yesterday counts");
+    assertTrue(Sudoku.Calendar.isPastOrTodayOn(new Date(2025, 0, 1), reference), "last year counts");
+    assertFalse(Sudoku.Calendar.isPastOrTodayOn(new Date(2026, 10, 29), reference), "tomorrow does not");
+    assertFalse(Sudoku.Calendar.isPastOrTodayOn(new Date(2027, 0, 1), reference), "next year does not");
+  });
+  test("Calendar", "isToday agrees with the real clock", function () {
+    assertTrue(Sudoku.Calendar.isToday(new Date()));
+    assertFalse(Sudoku.Calendar.isToday(new Date(Date.now() - 86400000)), "yesterday is not today");
+    assertFalse(Sudoku.Calendar.isToday(new Date(Date.now() + 86400000)), "tomorrow is not today");
+  });
+  test("Calendar", "a plain opening suggests exactly the next date to play", function () {
+    Sudoku.CalendarView.setChosen(null);
+    Sudoku.CalendarView.showCalendar();
+    const expected = Sudoku.Daily.nextDateToPlay();
+    if (expected) {
+      assertEqual(Sudoku.Calendar.suggestedKey(), expected,
+        "the suggested date is Daily.nextDateToPlay — one date, never two");
+    } else {
+      assertEqual(Sudoku.Calendar.suggestedKey(), null, "nothing left to suggest, nothing suggested");
+    }
+  });
+  test("Calendar", "a Continue target outranks the plain suggestion and is consumed by the opening", function () {
+    const target = dayKeyOffset(-5);
+    Sudoku.CalendarView.setTarget(target);
+    Sudoku.CalendarView.showCalendar();
+    assertEqual(Sudoku.Calendar.suggestedKey(), target, "the calendar landed on the Continue target");
+    Sudoku.CalendarView.showCalendar();
+    const expected = Sudoku.Daily.nextDateToPlay();
+    if (expected) assertEqual(Sudoku.Calendar.suggestedKey(), expected,
+      "the target was consumed: the next opening is a plain one again");
+  });
+  test("Calendar", "a target that is not a real date is ignored", function () {
+    Sudoku.CalendarView.setTarget("not-a-date");
+    Sudoku.CalendarView.showCalendar();
+    assertTrue(Sudoku.Calendar.suggestedKey() !== "not-a-date");
+  });
+  test("Calendar", "a chosen date is kept across openings until cleared", function () {
+    const key = dayKeyOffset(-3);
+    Sudoku.CalendarView.setChosen(key);
+    assertEqual(Sudoku.Calendar.chosenKey(), key);
+    Sudoku.CalendarView.showCalendar();
+    assertEqual(Sudoku.Calendar.chosenKey(), key, "reopening the calendar keeps the player's place");
+    Sudoku.CalendarView.setChosen("not-a-date");
+    assertEqual(Sudoku.Calendar.chosenKey(), key, "an invalid key cannot replace the choice");
+    Sudoku.CalendarView.setChosen(null);
+    assertEqual(Sudoku.Calendar.chosenKey(), null, "null clears the choice");
+  });
+
+  /* ================= Difficulty memory =================
+     Daily and Practice each remember their own last difficulty
+     (Sudoku.DifficultyMemory in app.js). HARD RULE for this
+     suite: the device's real choices are recorded first and
+     restored at the end of every test — through save(), which
+     restores the live choice as well as the stored one — with
+     the restore asserted, so a test never leaves the player's
+     modes at a difficulty they did not choose. Tests that only
+     read storage (read() re-reads localStorage on every call;
+     choice() is the live in-memory copy) restore the raw stored
+     values exactly instead. The runner also preserves the same
+     keys around the whole run as a second net. */
+  const DIFF_KEYS = [Config.STORAGE_DAILY_DIFFICULTY_KEY, Config.STORAGE_PRACTICE_DIFFICULTY_KEY,
+                     Config.STORAGE_DIFFICULTY_KEY];
+  function restoreDifficultyChoices(saved) {
+    Sudoku.DifficultyMemory.save("daily", saved.daily);
+    Sudoku.DifficultyMemory.save("practice", saved.practice);
+  }
+  function assertChoicesRestored(saved) {
+    const now = Sudoku.DifficultyMemory.read();
+    assertEqual(now.daily, saved.daily, "the daily choice was restored");
+    assertEqual(now.practice, saved.practice, "the practice choice was restored");
+    assertEqual(Sudoku.DifficultyMemory.choice("daily"), saved.daily, "the live daily choice was restored");
+    assertEqual(Sudoku.DifficultyMemory.choice("practice"), saved.practice, "the live practice choice was restored");
+  }
+  function withRawDifficultyStorage(fn) {
+    const saved = {};
+    DIFF_KEYS.forEach(function (k) { saved[k] = localStorage.getItem(k); });
+    try { fn(); } finally {
+      DIFF_KEYS.forEach(function (k) {
+        if (saved[k] === null) localStorage.removeItem(k);
+        else localStorage.setItem(k, saved[k]);
+      });
+    }
+  }
+  test("Difficulty memory", "saving the daily difficulty is remembered for Daily alone", function () {
+    const before = Sudoku.DifficultyMemory.read();
+    try {
+      Sudoku.DifficultyMemory.save("daily", "hard");
+      assertEqual(Sudoku.DifficultyMemory.choice("daily"), "hard", "the live daily choice is hard");
+      assertEqual(Sudoku.DifficultyMemory.read().daily, "hard", "a fresh read sees the saved daily choice");
+      assertEqual(Sudoku.DifficultyMemory.read().practice, before.practice,
+        "the practice choice was left alone");
+    } finally { restoreDifficultyChoices(before); }
+    assertChoicesRestored(before);
+  });
+  test("Difficulty memory", "saving the practice difficulty is remembered for Practice alone", function () {
+    const before = Sudoku.DifficultyMemory.read();
+    try {
+      Sudoku.DifficultyMemory.save("practice", "expert");
+      assertEqual(Sudoku.DifficultyMemory.choice("practice"), "expert", "the live practice choice is expert");
+      assertEqual(Sudoku.DifficultyMemory.read().practice, "expert", "a fresh read sees the saved practice choice");
+      assertEqual(Sudoku.DifficultyMemory.read().daily, before.daily, "the daily choice was left alone");
+    } finally { restoreDifficultyChoices(before); }
+    assertChoicesRestored(before);
+  });
+  test("Difficulty memory", "a bogus difficulty is ignored and the choice is unchanged", function () {
+    const before = Sudoku.DifficultyMemory.read();
+    try {
+      Sudoku.DifficultyMemory.save("daily", "bogus");
+      assertEqual(Sudoku.DifficultyMemory.choice("daily"), before.daily, "the daily choice did not move");
+      assertEqual(Sudoku.DifficultyMemory.read().daily, before.daily, "nothing bogus was persisted");
+      Sudoku.DifficultyMemory.save("practice", "");
+      assertEqual(Sudoku.DifficultyMemory.choice("practice"), before.practice, "the practice choice did not move");
+    } finally { restoreDifficultyChoices(before); }
+    assertChoicesRestored(before);
+  });
+  test("Difficulty memory", "with the storage keys removed, both modes fall back to the configured defaults", function () {
+    withRawDifficultyStorage(function () {
+      DIFF_KEYS.forEach(function (k) { localStorage.removeItem(k); });
+      const fresh = Sudoku.DifficultyMemory.read();
+      assertEqual(fresh.daily, "medium", "the daily default is medium");
+      assertEqual(fresh.practice, "easy", "the practice default is easy");
+      assertEqual(fresh.daily, Config.DEFAULT_DAILY_DIFFICULTY, "the daily default is the configured one");
+      assertEqual(fresh.practice, Config.DEFAULT_DIFFICULTY, "the practice default is the configured one");
+    });
+  });
+  test("Difficulty memory", "a tampered stored value falls back to the mode's default", function () {
+    withRawDifficultyStorage(function () {
+      localStorage.setItem(Config.STORAGE_DAILY_DIFFICULTY_KEY, "bogus");
+      localStorage.setItem(Config.STORAGE_PRACTICE_DIFFICULTY_KEY, "impossible");
+      localStorage.removeItem(Config.STORAGE_DIFFICULTY_KEY);
+      const choices = Sudoku.DifficultyMemory.read();
+      assertEqual(choices.daily, "medium", "hostile stored data degrades to the default, never into generation");
+      assertEqual(choices.practice, "easy");
+    });
+  });
+  test("Difficulty memory", "the legacy single key is the practice fallback, and the per-mode key wins over it", function () {
+    withRawDifficultyStorage(function () {
+      localStorage.removeItem(Config.STORAGE_PRACTICE_DIFFICULTY_KEY);
+      localStorage.setItem(Config.STORAGE_DIFFICULTY_KEY, "hard");
+      assertEqual(Sudoku.DifficultyMemory.read().practice, "hard",
+        "an upgrading player keeps the difficulty they last played at");
+      localStorage.setItem(Config.STORAGE_PRACTICE_DIFFICULTY_KEY, "easy");
+      assertEqual(Sudoku.DifficultyMemory.read().practice, "easy",
+        "once the per-mode key exists it is the practice memory");
+    });
+  });
+
+  /* ================= Nav ================= */
+  test("Nav", "the route table maps the three views and falls back to the menu", function () {
+    assertEqual(Sudoku.Nav.routeForHash(""), "main");
+    assertEqual(Sudoku.Nav.routeForHash("#"), "main");
+    assertEqual(Sudoku.Nav.routeForHash("#/"), "main");
+    assertEqual(Sudoku.Nav.routeForHash("#/game"), "game");
+    assertEqual(Sudoku.Nav.routeForHash("#/calendar"), "calendar");
+    assertEqual(Sudoku.Nav.routeForHash("#/bogus"), "main", "an unknown hash names no view outside the table");
+    assertEqual(Sudoku.Nav.routeForHash("#/game/extra"), "main");
+    assertEqual(Sudoku.Nav.routeForHash(null), "main");
+    assertEqual(Sudoku.Nav.routeForHash(undefined), "main");
+  });
+
+  /* ================= I18n: table parity =================
+     A string added to one language only would silently fall back
+     to the key name on the other language's screens — with the
+     landing page, register popup and calendar now drawing from
+     the same tables, parity is worth pinning outright. */
+  test("I18n", "the English and Chinese tables carry exactly the same keys", function () {
+    const tables = Sudoku.I18n.tables;
+    assertTrue(!!tables && !!tables.en && !!tables.zh, "both language tables are exposed");
+    Object.keys(tables.en).forEach(function (key) {
+      assertTrue(Object.prototype.hasOwnProperty.call(tables.zh, key), "key " + key + " exists in Chinese");
+    });
+    Object.keys(tables.zh).forEach(function (key) {
+      assertTrue(Object.prototype.hasOwnProperty.call(tables.en, key), "key " + key + " exists in English");
+    });
+    assertEqual(Object.keys(tables.en).length, Object.keys(tables.zh).length, "the tables have the same size");
+  });
+  test("I18n", "each key has the same kind of value in both languages", function () {
+    const tables = Sudoku.I18n.tables;
+    Object.keys(tables.en).forEach(function (key) {
+      const enValue = tables.en[key], zhValue = tables.zh[key];
+      assertEqual(typeof zhValue, typeof enValue, "key " + key + " has the same type in both languages");
+      if (typeof enValue === "string") {
+        assertTrue(zhValue.length > 0, "key " + key + " is a non-empty string in Chinese too");
+      }
+      if (Array.isArray(enValue)) {
+        assertTrue(Array.isArray(zhValue) && zhValue.length === enValue.length,
+          "key " + key + " is an array of the same length in Chinese");
+      }
+    });
+    assertEqual(tables.en.calWeekdays.length, 7, "the English weekday table has seven entries");
+    assertEqual(tables.zh.calWeekdays.length, 7, "the Chinese weekday table has seven entries");
+    assertTrue(tables.en.calPlayDaily("Some day").indexOf("Some day") >= 0,
+      "the English daily aria-label names the date");
+    assertTrue(tables.zh.calPlayDaily("Some day").indexOf("Some day") >= 0,
+      "the Chinese daily aria-label names the date");
+  });
+  test("I18n", "the landing, register and calendar strings exist in both languages", function () {
+    const tables = Sudoku.I18n.tables;
+    assertEqual(tables.en.title, "Sudoku");
+    assertEqual(tables.zh.title, "数独");
+    ["menuDaily", "menuPractice", "register", "registerTaken", "continueBtn",
+     "calBackToMenu", "calBackToCalendar"].forEach(function (key) {
+      assertTrue(typeof tables.en[key] === "string" && tables.en[key].length > 0, key + " in English");
+      assertTrue(typeof tables.zh[key] === "string" && tables.zh[key].length > 0, key + " in Chinese");
+    });
+  });
+
   /* ---------------- runner + page wiring ----------------
      runAll preserves the player's real settings: several actions
-     under test persist difficulty/language as a side effect, so the
-     stored values are read first and written back afterwards. */
+     under test persist difficulty/language (and the difficulty-
+     memory tests write the real per-mode keys) as a side effect,
+     so every real key is read first and written back afterwards. */
+  const PRESERVED_KEYS = [
+    Config.STORAGE_LANG_KEY, Config.STORAGE_DIFFICULTY_KEY,
+    Config.STORAGE_DAILY_DIFFICULTY_KEY, Config.STORAGE_PRACTICE_DIFFICULTY_KEY,
+    Config.STORAGE_DAILY_KEY, Config.STORAGE_PLAYER_KEY
+  ];
   function runAll() {
-    const savedDifficulty = localStorage.getItem(Config.STORAGE_DIFFICULTY_KEY);
-    const savedLang = localStorage.getItem(Config.STORAGE_LANG_KEY);
+    const saved = {};
+    PRESERVED_KEYS.forEach(function (k) {
+      try { saved[k] = localStorage.getItem(k); } catch (e) { saved[k] = null; }
+    });
     const results = [];
     registry.forEach(function (t) {
       try { t.fn(); results.push({ suite: t.suite, name: t.name, ok: true, error: "" }); }
@@ -939,10 +1769,10 @@
     });
     try { localStorage.removeItem(TEST_KEY); } catch (e) { /* ignore */ }
     try {
-      if (savedDifficulty === null) localStorage.removeItem(Config.STORAGE_DIFFICULTY_KEY);
-      else localStorage.setItem(Config.STORAGE_DIFFICULTY_KEY, savedDifficulty);
-      if (savedLang === null) localStorage.removeItem(Config.STORAGE_LANG_KEY);
-      else localStorage.setItem(Config.STORAGE_LANG_KEY, savedLang);
+      PRESERVED_KEYS.forEach(function (k) {
+        if (saved[k] === null) localStorage.removeItem(k);
+        else localStorage.setItem(k, saved[k]);
+      });
     } catch (e) { /* private mode: nothing was persisted anyway */ }
     const passed = results.filter(function (r) { return r.ok; }).length;
     return { total: results.length, passed: passed, failed: results.length - passed, results: results };

@@ -16,21 +16,18 @@
 <body>
 <div class="wrap">
 
-  <div class="topbar">
-    <div class="left">
-      <button class="icon-btn" id="btn-reset" aria-label="Reset">
-        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#reset"></use></svg>
-      </button>
+  <!-- ============ landing page ============
+       The shell's home view (nav.js routes #/ here): language and
+       sound at the top right, the game's name, the Daily and
+       Practice cards, and Register at the bottom. Tapping Daily
+       or Practice is gated on a registered name (app.js) — no
+       name, no play. -->
+  <section class="view" id="view-main">
+    <div class="home-tools">
       <button class="icon-btn sound-btn" id="btn-sound" aria-label="Sound">
         <svg class="ic icon-sound-on" aria-hidden="true"><use href="assets/icons/sprite.svg#sound-on"></use></svg>
         <svg class="ic icon-sound-off" aria-hidden="true"><use href="assets/icons/sprite.svg#sound-off"></use></svg>
       </button>
-      <button class="icon-btn pause-btn" id="btn-pause" aria-label="Pause">
-        <svg class="ic icon-pause" aria-hidden="true"><use href="assets/icons/sprite.svg#pause"></use></svg>
-        <svg class="ic icon-play" aria-hidden="true"><use href="assets/icons/sprite.svg#play"></use></svg>
-      </button>
-    </div>
-    <div class="right">
       <div class="lang-wrap">
         <button class="icon-btn" id="btn-lang" aria-label="Language" aria-haspopup="menu" aria-expanded="false">
           <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#globe"></use></svg>
@@ -38,60 +35,187 @@
         <div class="lang-menu" id="lang-menu" role="menu" aria-label="Language"></div>
       </div>
     </div>
-  </div>
 
-  <div class="diff-bar" id="diff-bar" role="group" aria-label="Difficulty">
-    <button class="diff-btn active" data-diff="easy">Easy</button>
-    <button class="diff-btn" data-diff="medium">Medium</button>
-    <button class="diff-btn" data-diff="hard">Hard</button>
-    <button class="diff-btn" data-diff="expert">Expert</button>
-  </div>
+    <header class="home-head">
+      <h1 id="home-title">Sudoku</h1>
+    </header>
 
-  <div class="status">
-    <div class="timer-wrap">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#clock"></use></svg>
-      <b id="timer">00:00</b>
+    <nav class="menu-list" id="menu-list" aria-label="Choose a mode">
+      <a class="menu-card" href="#/calendar">
+        <span class="menu-icon daily">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#calendar"></use></svg>
+        </span>
+        <span class="menu-text">
+          <span class="menu-label" id="menu-daily-label">Daily</span>
+          <span class="menu-desc" id="menu-daily-desc">One puzzle a day — same board all day here, different on each site</span>
+        </span>
+        <svg class="ic menu-arrow" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+      </a>
+
+      <a class="menu-card" href="#/game">
+        <span class="menu-icon practice">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#grid"></use></svg>
+        </span>
+        <span class="menu-text">
+          <span class="menu-label" id="menu-practice-label">Practice</span>
+          <span class="menu-desc" id="menu-practice-desc">Play anytime, any difficulty</span>
+        </span>
+        <svg class="ic menu-arrow" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+      </a>
+    </nav>
+
+    <!-- register: a player name kept on this device only. The
+         button sits at the bottom of the landing page; tapping it
+         opens the popup below, where the player enters a name.
+         app.js wires it to Sudoku.Player, which stores the names
+         in localStorage and refuses a name that is already
+         registered. Once a name is registered the user is
+         recognized, so the button is hidden and only the names
+         list below remains. -->
+    <div class="register-area">
+      <button class="register-btn" id="btn-register" aria-haspopup="dialog">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#person"></use></svg>
+        <span id="register-btn-label">Register</span>
+      </button>
+      <!-- app.js fills this list with textContent only, never
+           innerHTML: a registered name is player-typed text and
+           must render as text, so a name containing markup can
+           never become page markup (see renderRegister) -->
+      <p class="player-list hidden" id="player-list"></p>
     </div>
-    <div class="result-msg" id="result-msg"></div>
-    <div><b id="progress">0/81</b></div>
-  </div>
+  </section>
 
-  <div class="board-card">
-    <div class="board" id="board"></div>
-    <div class="pause-veil" id="pause-veil">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#pause"></use></svg>
+  <!-- ============ Daily calendar ============
+       One month per view; prev/next step a month at a time. A
+       playable date is a button that deals that date's puzzle;
+       finished and future dates are disabled and gray. -->
+  <section class="view hidden" id="view-calendar">
+    <div class="view-bar">
+      <a class="back-link" id="cal-back" href="#/" aria-label="Back to menu">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+      </a>
     </div>
-  </div>
 
-  <div class="controls">
-    <button class="ctl" id="btn-undo" aria-label="Undo">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#undo"></use></svg>
-    </button>
-    <button class="ctl" id="btn-notes" aria-label="Notes">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#notes"></use></svg>
-    </button>
-    <button class="ctl" id="btn-hint" aria-label="Hint">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#hint"></use></svg>
-      <span class="badge" id="hint-badge">3</span>
-    </button>
-    <button class="ctl" id="btn-solve" aria-label="Solve">
-      <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#solve"></use></svg>
-    </button>
-  </div>
+    <div class="cal-panel">
+      <div class="cal-header">
+        <button class="cal-nav-btn" id="cal-prev" aria-label="Previous month">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+        </button>
+        <h2 class="cal-title" id="cal-title">Month</h2>
+        <button class="cal-nav-btn cal-next-btn" id="cal-next" aria-label="Next month">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+        </button>
+      </div>
 
-  <div class="pad" id="pad"></div>
-
-  <!-- Unit tests: the logic suite (js/tests.js) runs on load
-       and on demand. It builds its own game instances with a silent
-       mock audio engine, so running it never touches the game above. -->
-  <div class="tests-card" id="tests-card">
-    <div class="tests-head">
-      <h2>Unit tests</h2>
-      <span class="tests-summary" id="tests-summary">Not run yet</span>
+      <div class="cal-weekdays" aria-hidden="true">
+        <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+      </div>
+      <div class="cal-grid" id="cal-grid" role="grid" aria-label="Calendar month"></div>
     </div>
-    <p class="tests-note">Solver, puzzle generator, storage, translations and game state — every function, branch and boundary the skills require. UI and CSS are checked on the served build instead.</p>
-    <button class="tests-run" id="btn-run-tests">Run all tests</button>
-    <div class="tests-results" id="tests-results"></div>
+  </section>
+
+  <!-- ============ the game ============
+       The back arrow returns to the calendar after a Daily game
+       and to the menu after a Practice game (view.js points it);
+       on a Daily win it is hidden and the Continue button below
+       the pad is the way onward. -->
+  <section class="view hidden" id="view-game">
+    <div class="topbar">
+      <div class="left">
+        <a class="back-link" id="game-back" href="#/" aria-label="Back to menu">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+        </a>
+      </div>
+      <div class="right">
+        <button class="icon-btn" id="btn-reset" aria-label="Reset">
+          <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#reset"></use></svg>
+        </button>
+        <button class="icon-btn pause-btn" id="btn-pause" aria-label="Pause">
+          <svg class="ic icon-pause" aria-hidden="true"><use href="assets/icons/sprite.svg#pause"></use></svg>
+          <svg class="ic icon-play" aria-hidden="true"><use href="assets/icons/sprite.svg#play"></use></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="diff-bar" id="diff-bar" role="group" aria-label="Difficulty">
+      <button class="diff-btn active" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="medium">Medium</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+      <button class="diff-btn" data-diff="expert">Expert</button>
+    </div>
+
+    <div class="status">
+      <div class="timer-wrap">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#clock"></use></svg>
+        <b id="timer">00:00</b>
+      </div>
+      <div class="result-msg" id="result-msg"></div>
+      <div><b id="progress">0/81</b></div>
+    </div>
+
+    <div class="board-card">
+      <div class="board" id="board"></div>
+      <div class="pause-veil" id="pause-veil">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#pause"></use></svg>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="ctl" id="btn-undo" aria-label="Undo">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#undo"></use></svg>
+      </button>
+      <button class="ctl" id="btn-notes" aria-label="Notes">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#notes"></use></svg>
+      </button>
+      <button class="ctl" id="btn-hint" aria-label="Hint">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#hint"></use></svg>
+        <span class="badge" id="hint-badge">3</span>
+      </button>
+      <button class="ctl" id="btn-solve" aria-label="Solve">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#solve"></use></svg>
+      </button>
+    </div>
+
+    <div class="pad" id="pad"></div>
+
+    <!-- shown only when a Daily round is completed (won): it is
+         the way onward from a finished day, back to the calendar
+         landed on the nearest earlier unfinished date -->
+    <div class="continue-row hidden" id="continue-row">
+      <button class="primary-btn" id="btn-continue" data-i18n="continueBtn">Continue</button>
+    </div>
+
+    <!-- Unit tests: the logic suite (js/tests.js) runs on load
+         and on demand. It builds its own game instances with a silent
+         mock audio engine, so running it never touches the game above. -->
+    <div class="tests-card" id="tests-card">
+      <div class="tests-head">
+        <h2>Unit tests</h2>
+        <span class="tests-summary" id="tests-summary">Not run yet</span>
+      </div>
+      <p class="tests-note">Solver, puzzle generator, seeded Daily deals, the player register and its gate, the calendar rules, storage, translations and game state — every function, branch and boundary the skills require. UI and CSS are checked on the served build instead.</p>
+      <button class="tests-run" id="btn-run-tests">Run all tests</button>
+      <div class="tests-results" id="tests-results"></div>
+    </div>
+  </section>
+</div>
+
+<!-- register popup: the name is entered here; a name that is
+     already registered shows its error inside this popup (in
+     #register-error) and nothing is saved -->
+<div class="overlay" id="register-overlay">
+  <div class="dialog register-dialog">
+    <h2 id="register-title">Register</h2>
+    <form id="register-form" novalidate>
+      <label class="register-label" id="register-name-label" for="player-name-input">Player name</label>
+      <input class="register-input" id="player-name-input" type="text" maxlength="24" autocomplete="off" autocapitalize="words" placeholder="Your name" aria-describedby="register-error" />
+      <p class="register-error hidden" id="register-error" role="alert"></p>
+      <p class="register-hint" id="register-hint">Kept on this device only.</p>
+      <div class="row">
+        <button class="ghost" id="register-cancel" type="button">Cancel</button>
+        <button class="primary" id="register-save" type="submit">Save</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -117,14 +241,19 @@
      refuses local ES-module scripts, so the split-by-concern modules
      are plain scripts attaching to the window.Sudoku namespace. -->
 <script src="js/config.js"></script>
+<script src="js/rng.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/solver.js"></script>
 <script src="js/puzzle.js"></script>
+<script src="js/daily.js"></script>
+<script src="js/player.js"></script>
 <script src="js/state.js"></script>
 <script src="js/view.js"></script>
+<script src="js/calendar.js"></script>
 <script src="js/drag.js"></script>
 <script src="js/app.js"></script>
+<script src="js/nav.js"></script>
 <script src="js/tests.js"></script>
 </body>
 </html>

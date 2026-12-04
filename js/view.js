@@ -40,6 +40,12 @@
     const soundBtn = document.getElementById("btn-sound");
     const langBtn = document.getElementById("btn-lang");
     const langMenu = document.getElementById("lang-menu");
+    /* The game view's back arrow and the Daily-win Continue row:
+       render() points the arrow at the calendar in a Daily round
+       (at the menu in Practice) and swaps it for Continue once a
+       Daily round is won. */
+    const backEl = document.getElementById("game-back");
+    const continueRowEl = document.getElementById("continue-row");
 
     const cellEls = [];
     /* Last signature rendered per cell; a cell whose signature is
@@ -147,7 +153,13 @@
     /* ---- the one render entry point ---- */
     function render() {
       let state = game.getState();
-      for (let i = 0; i < CELLS; i++) renderCell(state, i);
+      /* Before the first deal (the game boots lazily, when its view
+         first opens — see nav.js/app.js) the state arrays are still
+         empty and there are no cells to paint; the chrome below
+         only reads scalars, so it is safe either way. */
+      if (state.board.length === CELLS) {
+        for (let i = 0; i < CELLS; i++) renderCell(state, i);
+      }
 
       let filled = 0;
       for (let j = 0; j < CELLS; j++) if (state.board[j]) filled++;
@@ -157,7 +169,8 @@
          touches nothing. */
       let chrome = [filled, state.hintsLeft, state.notesMode ? 1 : 0, state.solvePeek ? 1 : 0,
                     state.undoDepth, state.paused ? 1 : 0, audio.isEnabled() ? 1 : 0,
-                    state.difficulty, state.result || "", state.seconds].join("|");
+                    state.difficulty, state.result || "", state.seconds,
+                    state.dailyKey || "", state.isDailyWin ? 1 : 0].join("|");
       if (chrome !== chromeCache) {
         chromeCache = chrome;
         progressEl.textContent = filled + "/" + CELLS;
@@ -173,6 +186,18 @@
         document.querySelectorAll(".diff-btn").forEach(function (b) {
           b.classList.toggle("active", b.dataset.diff === state.difficulty);
         });
+        /* Back arrow + Continue: after a Daily game the arrow
+           returns to the calendar, after a Practice game to the
+           menu — and in the Daily-win state the arrow is hidden
+           entirely, because Continue (shown below the pad) is the
+           way onward from a finished day. */
+        if (backEl) {
+          backEl.classList.toggle("hidden", state.isDailyWin);
+          backEl.setAttribute("href", state.dailyKey ? "#/calendar" : "#/");
+          backEl.setAttribute("aria-label",
+            I18n.t(state.dailyKey ? "calBackToCalendar" : "calBackToMenu"));
+        }
+        if (continueRowEl) continueRowEl.classList.toggle("hidden", !state.isDailyWin);
       }
       renderTimer();
     }
@@ -193,6 +218,14 @@
       });
       document.documentElement.lang = I18n.htmlLang();
       buildLangMenu();
+      /* The other screens follow the language too: the landing
+         page's labels, the register popup and the calendar are
+         refreshed through the hooks app.js / calendar.js publish
+         on the Sudoku namespace. They are looked up at call time
+         because those modules load after this one. */
+      if (Sudoku.refreshLanding) Sudoku.refreshLanding();
+      if (Sudoku.refreshRegister) Sudoku.refreshRegister();
+      if (Sudoku.CalendarView) Sudoku.CalendarView.refresh();
       /* The result line is worded in the active language too. */
       chromeCache = "";
       render();

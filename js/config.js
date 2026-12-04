@@ -43,7 +43,32 @@
     TIMER_MS: 1000,
     GHOST_SIZE_PX: 54,
     STORAGE_LANG_KEY: "sudoku-lang",
+    /* The pre-restructure single difficulty key. Nothing writes it
+       any more — Daily and Practice each remember their own
+       difficulty under the two keys below — but the practice memory
+       still READS it as a fallback, so a player upgrading from the
+       old build keeps the difficulty they last played at. */
     STORAGE_DIFFICULTY_KEY: "sudoku-difficulty",
+    /* Daily and Practice remember their last difficulty separately
+       (the crossword flow): a Daily round re-dealt at Hard must not
+       change what Practice opens at next visit, and vice versa. */
+    STORAGE_DAILY_DIFFICULTY_KEY: "sudoku-difficulty-daily",
+    STORAGE_PRACTICE_DIFFICULTY_KEY: "sudoku-difficulty-practice",
+    DEFAULT_DAILY_DIFFICULTY: "medium",
+    /* Daily puzzles: the dates the player has finished, as a JSON
+       array of "YYYY-MM-DD" keys. A finished date stays finished
+       (and its calendar cell disabled) across visits. */
+    STORAGE_DAILY_KEY: "sudoku-daily-done",
+    /* How far back Continue and the calendar look for the nearest
+       earlier unfinished date: one full year of days, so the walk
+       is bounded no matter what the stored done-set contains. */
+    DAILY_LOOKBACK_DAYS: 366,
+    /* The registered player names: just names kept on this device,
+       in localStorage alongside the preferences above — no account,
+       nothing leaves the device. Stored as a JSON array of names;
+       a name may only be registered once. */
+    STORAGE_PLAYER_KEY: "sudoku-player",
+    PLAYER_NAME_MAX_LENGTH: 24,
     DEFAULT_LANG: "en",
     DEFAULT_DIFFICULTY: "easy"
   });

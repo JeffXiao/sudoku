@@ -20,6 +20,13 @@
      switches it off; only a new game or a reset clears it.
    - Solve is a peek toggle whose snapshot DOES include the latch, so
      restoring the peek brings the player's exact highlights back.
+   - A Daily round is a newGame with a date key: it is dealt from
+     that date's seed (looked up through deps.dailySeedForKey at
+     deal time — see newGame), tagged with the key, and a win on it
+     reports the key through deps.onDailyWin so the app layer can
+     mark the date finished. A Practice round has no key and deals
+     fully random. Reset restarts the same puzzle either way, so a
+     Daily round keeps its key across a reset.
    ===================================================================== */
 (function () {
   const Sudoku = window.Sudoku = window.Sudoku || {};
@@ -28,9 +35,20 @@
 
   function createGame(deps) {
     const audio = deps.audio;
+    /* Daily wiring, supplied by app.js: how to turn a date key into
+       that date's seed on this site, and what to do when a Daily
+       round is won. Both are optional — the unit tests build games
+       without them (or with spies) and Daily simply stays off. */
+    const dailySeedForKey = deps.dailySeedForKey || null;
+    const onDailyWin = deps.onDailyWin || null;
 
     /* ---- private state ---- */
     let difficulty = deps.initialDifficulty;
+    /* The calendar date ("YYYY-MM-DD") this round belongs to, or
+       null for a Practice round. Set at deal time only; resetGame
+       deliberately leaves it alone (a reset restarts the SAME
+       puzzle, so the round still belongs to its date). */
+    let dailyKey = null;
     let solution = [], puzzle = [];        /* 9x9 grids from the generator */
     let board = [], given = [], notes = []; /* flat, 81 cells */
     let selected = -1, notesMode = false;
@@ -99,10 +117,32 @@
     }
 
     /* ---- game flow ---- */
-    function newGame(diff) {
+    /* newGame(diff) deals a Practice round: a fresh random puzzle.
+       newGame(diff, dailyKey) deals a Daily round: the puzzle the
+       date's seed fixes for this site (the seed mixes the date with
+       the site's host — see daily.js), tagged with the date so a
+       win can mark that date finished.
+       WHY the seed is looked up here, at deal time, and not stored
+       on the round: the difficulty bar re-deals a Daily round at a
+       new difficulty through this same function, and looking the
+       seed up from the key each time keeps every difficulty of a
+       date reproducible from the one seed, with nothing extra to
+       keep in step. A key the Daily module refuses to seed (not a
+       real date) yields null and the round deals random, like
+       Practice — unreachable in play, where only playable keys are
+       dealt, but a safe degradation, never a throw.
+       The difficulty is NOT persisted here: remembering it (per
+       mode) is the app layer's job — it knows which mode the
+       player came through; this owner only deals. */
+    function newGame(diff, key) {
       difficulty = diff || difficulty;
-      Sudoku.Storage.set(Config.STORAGE_DIFFICULTY_KEY, difficulty);
-      let generated = Sudoku.Puzzle.generate(difficulty);
+      let seed = null;
+      if (key && dailySeedForKey) {
+        let found = dailySeedForKey(key);
+        if (typeof found === "number" && isFinite(found)) seed = found;
+      }
+      dailyKey = key || null;
+      let generated = Sudoku.Puzzle.generate(difficulty, seed);
       solution = generated.solution; puzzle = generated.puzzle;
       board = []; given = []; notes = []; undoStack = [];
       doneRows = freshLatch(); doneCols = freshLatch();
@@ -139,7 +179,13 @@
     }
     /* No end-of-game popup: the result is announced in the status line
        (the view reads `result`) so the finished board stays visible. */
-    function winGame() { finished = true; result = "win"; emit(); audio.win(); }
+    function winGame() {
+      finished = true; result = "win"; emit(); audio.win();
+      /* A won Daily round finishes its date: the app layer marks
+         it done (Daily.markDone), which grays and disables that
+         date on the calendar. Practice wins report nothing. */
+      if (dailyKey && onDailyWin) onDailyWin(dailyKey);
+    }
     function loseGame() { finished = true; result = "lose"; emit(); audio.wrong(); }
 
     /* ---- actions ---- */
@@ -317,7 +363,13 @@
           rowWrong: rowWrong, colWrong: colWrong,
           hintsLeft: hintsLeft, undoDepth: undoStack.length,
           seconds: seconds, paused: paused, finished: finished,
-          solvePeek: solvePeek, result: result
+          solvePeek: solvePeek, result: result,
+          /* The view drives the back arrow's target and the
+             Continue button off these two: in a Daily round the
+             arrow returns to the calendar (in Practice, to the
+             menu), and a Daily WIN swaps the arrow for Continue. */
+          dailyKey: dailyKey,
+          isDailyWin: result === "win" && !!dailyKey
         };
       },
       /* actions */

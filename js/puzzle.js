@@ -8,16 +8,25 @@
    only while the solution stays unique. Even so, generate() verifies
    the finished puzzle once more and regenerates if anything is off —
    bounded by Config.GENERATE_ATTEMPTS so it can never loop forever.
+
+   All randomness comes from Sudoku.Rng (rng.js): unseeded calls are
+   Practice deals; a numeric seed makes the deal reproducible, which
+   is how Daily fixes one board per date per site (see daily.js).
    ===================================================================== */
 (function () {
   const Sudoku = window.Sudoku = window.Sudoku || {};
   const Config = Sudoku.Config;
   const Solver = Sudoku.Solver;
+  const Rng = Sudoku.Rng;
   const SIZE = Config.BOARD_SIZE, CELLS = Config.CELL_COUNT;
 
+  /* Every random choice in generation goes through Sudoku.Rng —
+     never Math.random directly — so one swap of the source (see
+     rng.js) re-points the whole generator: Math.random for
+     Practice, a seeded source for Daily. */
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
-      let j = Math.floor(Math.random() * (i + 1));
+      let j = Math.floor(Rng.random() * (i + 1));
       let t = list[i]; list[i] = list[j]; list[j] = t;
     }
     return list;
@@ -78,7 +87,7 @@
     return { solution: solution, puzzle: puzzle };
   }
 
-  function generate(difficulty) {
+  function generateVerified(difficulty) {
     let result = null;
     for (let attempt = 0; attempt < Config.GENERATE_ATTEMPTS; attempt++) {
       result = generateOnce(difficulty);
@@ -87,6 +96,22 @@
       if (Solver.countSolutions(copyGrid(result.puzzle), Config.SOLUTION_LIMIT) === 1) return result;
     }
     return result;
+  }
+
+  /* generate(difficulty) deals a fresh random puzzle (Practice).
+     generate(difficulty, seed) deals THE puzzle for that seed: the
+     whole verified-generation loop runs on the seeded source, so a
+     Daily date replays the identical attempts and lands on the
+     identical board every time — a seeded deal can never quietly
+     turn random halfway through. The solver's uniqueness counting
+     uses no randomness, so it needs no swap. */
+  function generate(difficulty, seed) {
+    if (typeof seed === "number" && isFinite(seed)) {
+      return Rng.withRandomSource(Rng.seededRandom(seed), function () {
+        return generateVerified(difficulty);
+      });
+    }
+    return generateVerified(difficulty);
   }
 
   Sudoku.Puzzle = Object.freeze({ generate: generate });

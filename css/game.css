@@ -195,4 +195,126 @@ body.dragging *{cursor:grabbing !important;}
 .tests-row-bad{color:var(--err);}
 .tests-row-bad .tests-mark{color:var(--err);}
 
+/* ---------- shell views (landing / calendar / game) ----------
+   nav.js switches the three views by toggling .hidden on the
+   sections; each view lays its children out like the wrap does. */
+.hidden{display:none !important;}
+.view{display:flex; flex-direction:column; gap:12px;}
+.view-bar{display:flex; align-items:center;}
+.back-link{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:44px; height:44px; border-radius:12px; color:var(--ink);
+  background:var(--panel); border:1px solid var(--line); box-shadow:var(--shadow);
+  text-decoration:none; flex:none;
+}
+.back-link .ic{width:22px; height:22px;}
+.back-link:active{transform:scale(.94);}
+.primary-btn{background:var(--accent); color:#fff; border-radius:999px; padding:10px 28px; font-size:17px; min-height:48px;}
+@media (prefers-color-scheme: dark){ .primary-btn{color:#0b1713;} }
+
+/* ---------- landing page ---------- */
+.home-tools{display:flex; justify-content:flex-end; align-items:flex-start; gap:4px;}
+.home-head{margin:2px 2px 4px;}
+.home-head h1{margin:0; font-size:34px; font-weight:500; line-height:1.15;}
+.menu-list{display:grid; gap:12px;}
+@media (min-width:560px){ .menu-list{grid-template-columns:1fr 1fr;} }
+.menu-card{
+  display:flex; align-items:center; gap:14px;
+  background:var(--panel); border:1px solid var(--line); border-radius:16px;
+  box-shadow:var(--shadow); padding:18px; color:var(--ink);
+  text-decoration:none; min-height:92px;
+}
+.menu-card:hover{border-color:var(--accent);}
+.menu-card:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+.menu-card:active{transform:translateY(1px);}
+@media (prefers-reduced-motion: reduce){ .menu-card:active{transform:none;} }
+.menu-icon{width:52px; height:52px; flex:none; border-radius:14px; display:grid; place-items:center;}
+.menu-icon .ic{width:27px; height:27px;}
+.menu-icon.daily{background:var(--gold); color:#3d2f10;}
+.menu-icon.practice{background:var(--accent); color:#fff;}
+@media (prefers-color-scheme: dark){ .menu-icon.practice{color:#0b1713;} }
+.menu-text{flex:1; min-width:0;}
+.menu-label{display:block; font-size:22px; font-weight:500; line-height:1.2;}
+.menu-desc{display:block; margin-top:3px; font-size:14px; color:var(--ink2); line-height:1.45;}
+.menu-arrow{width:22px; height:22px; flex:none; color:var(--ink2); transform:scaleX(-1);}
+
+/* ---------- register (landing page, bottom) ----------
+   The button opens the popup (the shared .overlay/.dialog shell
+   below carries the frame); a duplicate name is refused with an
+   error shown inside the popup, never saved. Once a name is
+   registered the button hides and only the names list remains. */
+.register-area{display:flex; flex-direction:column; gap:10px; margin-top:2px;}
+.register-btn{
+  width:100%; display:flex; align-items:center; justify-content:center; gap:8px;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px;
+  box-shadow:var(--shadow); padding:13px 16px; font-size:16px; min-height:48px; color:var(--ink);
+}
+.register-btn .ic{width:20px; height:20px;}
+.register-btn:active{transform:translateY(1px);}
+@media (prefers-reduced-motion: reduce){ .register-btn:active{transform:none;} }
+.player-list{margin:0; text-align:center; font-size:14px; line-height:1.55; color:var(--ink2); overflow-wrap:anywhere;}
+.register-dialog{text-align:left;}
+.register-dialog h2{margin-top:0;}
+.register-dialog form{display:flex; flex-direction:column; gap:10px;}
+.register-label{font-size:14px; color:var(--ink2);}
+.register-input{
+  width:100%; padding:11px 12px; font:inherit; font-size:16px; color:var(--ink);
+  background:var(--bg); border:1px solid var(--line); border-radius:10px; min-height:46px;
+}
+.register-input:focus-visible{outline:2px solid var(--accent); outline-offset:1px;}
+.register-input[aria-invalid="true"]{border-color:var(--err);}
+.register-error{margin:0; padding:9px 12px; border-radius:10px; background:var(--err-bg); color:var(--err); font-size:14px; line-height:1.5;}
+.register-hint{margin:0; font-size:13px; color:var(--ink2);}
+.register-dialog .row{justify-content:flex-end; margin-top:4px;}
+.register-dialog .row button{font-size:16px;}
+
+/* ---------- Daily calendar ----------
+   Day-cell rules live here with the rest of the game's styles.
+   Today and every earlier date are emphasized (weight 500 — the
+   game loads Baloo 2 in 400 and 500 only); future dates keep the
+   regular weight. The one date the calendar points at (suggested
+   by Continue or by a plain opening, or chosen by the player) is
+   ringed — exactly one date is ever framed at a time. */
+.cal-panel{background:var(--panel); border:1px solid var(--line); border-radius:18px; box-shadow:var(--shadow); padding:18px 16px 20px;}
+.cal-header{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;}
+.cal-title{margin:0; font-size:23px; font-weight:500; line-height:1.2; text-align:center;}
+.cal-nav-btn{
+  width:44px; height:44px; flex:none; display:grid; place-items:center;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px; color:var(--ink); padding:0;
+}
+.cal-nav-btn:hover{border-color:var(--accent);}
+.cal-nav-btn:active{transform:translateY(1px);}
+.cal-nav-btn .ic{width:22px; height:22px;}
+.cal-next-btn .ic{transform:scaleX(-1);}
+@media (prefers-reduced-motion: reduce){ .cal-nav-btn:active{transform:none;} }
+.cal-weekdays{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:6px;}
+.cal-weekdays span{text-align:center; font-size:13px; color:var(--ink2); padding:4px 0;}
+.cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px;}
+.cal-day{
+  aspect-ratio:1/1; display:flex; align-items:center; justify-content:center;
+  font-size:17px; border-radius:10px; color:var(--ink);
+  user-select:none; -webkit-user-select:none;
+  min-width:0; min-height:0; padding:0;
+}
+.cal-day.outside{color:var(--ink2); opacity:.45;}
+/* today keeps its filled background, but draws no ring of its own:
+   the ring belongs to the one date the calendar points at, so
+   today and another date are never framed at the same time */
+.cal-day.today{background:var(--accent-soft); font-weight:500;}
+/* today and every earlier date are emphasized; future dates keep
+   the regular weight (declared after .today so today counts too) */
+.cal-day.past{font-weight:500;}
+.cal-day.suggested,.cal-day.chosen{
+  background:var(--sel); color:var(--ink);
+  box-shadow:inset 0 0 0 2px var(--accent);
+}
+button.cal-day.playable:hover{background:var(--accent-soft);}
+button.cal-day.playable:active{transform:translateY(1px);}
+@media (prefers-reduced-motion: reduce){ button.cal-day.playable:active{transform:none;} }
+button.cal-day.done,button.cal-day.future{color:var(--ink2); opacity:.45; cursor:default;}
+button.cal-day.done{background:var(--line);}
+
+/* ---------- Daily-win Continue ---------- */
+.continue-row{display:flex; justify-content:center;}
+
 @media (max-width:380px){ .diff-btn{padding:6px 9px; font-size:14px;} .num{height:50px; font-size:23px;} }
