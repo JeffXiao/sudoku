@@ -347,12 +347,50 @@
     if (requireRegistration({ type: "practice" })) { event.preventDefault(); return; }
     Sudoku.playPractice();
   });
-  /* The Daily card is gated the same way: an unregistered tap
-     opens the register popup instead of the calendar, and saving
-     a name continues on to the calendar. */
+  /* ---------- the Daily card's destination ----------
+     Tapping Daily on the landing page goes straight to today's
+     game while today is not finished yet — the player came to
+     play today, so making them pick today out of the calendar
+     first is a wasted step. Only once today IS finished does the
+     card open the calendar, where the earlier unfinished days
+     wait. WHY the decision lives in one helper
+     (dailyEntryDestination): the click handler, the registration
+     gate's pending destination and the unit tests must all agree
+     on where a Daily tap goes, and the verdict depends on the
+     live finished set — today playable exactly when it is a real
+     date, not future and not done (Daily.isPlayable on today's
+     key says all three). The helper returns a fresh destination
+     object per call, in the same shape the gate and
+     proceedToDestination already speak: {type:"daily", key} for
+     today's game, {type:"calendar"} for the calendar. */
+  function dailyEntryDestination() {
+    let todayKey = Sudoku.Daily.todayKey();
+    return Sudoku.Daily.isPlayable(todayKey)
+      ? { type: "daily", key: todayKey }
+      : { type: "calendar" };
+  }
+  /* Exposed for the unit tests, which pin the Daily-entry rule
+     (today unfinished → today's game; today finished → calendar)
+     against the real finished set without navigating the page. */
+  Sudoku.DailyEntry = Object.freeze({
+    destination: dailyEntryDestination
+  });
+  /* The Daily card is gated the same way as Practice: an
+     unregistered tap opens the register popup instead of going
+     anywhere, and the destination the helper chose waits behind
+     the popup — saving a name continues straight to today's game
+     (or to the calendar, once today is finished). A registered
+     tap to today's game must cancel the card's "#/calendar" href
+     and deal today through playDaily; a registered tap to the
+     calendar simply follows the href, as before. */
   let dailyCard = document.querySelector('.menu-card[href="#/calendar"]');
   if (dailyCard) dailyCard.addEventListener("click", function (event) {
-    if (requireRegistration({ type: "calendar" })) event.preventDefault();
+    let destination = dailyEntryDestination();
+    if (requireRegistration(destination)) { event.preventDefault(); return; }
+    if (destination.type === "daily") {
+      event.preventDefault();
+      Sudoku.playDaily(destination.key);
+    }
   });
 
   /* ---------- difficulty bar (delegated: one listener for all four) ----

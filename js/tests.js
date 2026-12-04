@@ -32,6 +32,11 @@
                 same date + site, same board across instances;
                 different site or date, different board; the win
                 reports its date; Practice stays untagged.
+     Daily.entry — where a tap on the landing page's Daily card
+                goes: straight to today's game while today is not
+                finished, to the calendar once today is finished
+                (Sudoku.DailyEntry in app.js, judged against the
+                real finished set, branching like the gate tests).
      Player   — the register: add/list, duplicate refusal
                 (case/space-insensitive), the length limit,
                 persistence, and tampered-storage handling — all on
@@ -1466,16 +1471,27 @@
     if (overlay) assertFalse(overlay.classList.contains("show"), "the register popup stayed closed");
     assertEqual(gate().pendingDestination(), null, "no destination is left waiting");
   });
-  test("Gate", "an unregistered tap on Daily opens Register instead of the calendar", function () {
+  test("Gate", "an unregistered tap on Daily opens Register instead of today's game or the calendar", function () {
     if (gate().isRegistered()) return; /* registered devices take the branch above */
     const card = menuCard("#/calendar");
     const overlay = registerOverlayEl();
     if (!card || !overlay) return;
+    /* Where this tap WOULD have gone: today's game while today
+       is unfinished, the calendar once today is finished — the
+       gate must hold exactly that destination behind the popup,
+       so saving a name lands the player where the tap aimed. */
+    const expected = Sudoku.DailyEntry.destination();
     card.click();
     assertTrue(overlay.classList.contains("show"), "the register popup opened");
     assertTrue(window.location.hash !== "#/calendar", "the tap did not navigate to the calendar");
+    assertTrue(window.location.hash !== "#/game", "the tap did not navigate to the game");
     const pending = gate().pendingDestination();
-    assertTrue(!!pending && pending.type === "calendar", "Daily waits as the pending destination");
+    assertTrue(!!pending && pending.type === expected.type,
+      "Daily waits as the pending destination (today's game or the calendar, per today's state)");
+    if (expected.type === "daily") {
+      assertEqual(pending.key, expected.key, "the waiting destination is today's date");
+      assertEqual(pending.key, Sudoku.Daily.todayKey(), "and that date is today");
+    }
     cancelPopup();
     assertFalse(overlay.classList.contains("show"), "cancel closes the popup");
     assertEqual(gate().pendingDestination(), null, "cancel drops the waiting destination");
@@ -1530,6 +1546,72 @@
       "the tapped date waits as the pending destination");
     cancelPopup();
     assertEqual(gate().pendingDestination(), null, "cancel drops the waiting date");
+  });
+
+  /* ================= Daily.entry: where the Daily card goes =====
+     Tapping Daily on the landing page deals today's game directly
+     while today is not finished yet, and opens the calendar only
+     once today IS finished (the earlier unfinished days live
+     there). The decision is Sudoku.DailyEntry.destination in
+     app.js. HARD RULE, same as the Daily suites above: these
+     tests never mark a real date done, so they cannot pin both
+     branches with a fixed finished set — instead each expectation
+     is derived from the device's real finished set (isPlayable on
+     today's key), exactly the judgement the helper itself makes,
+     so the test is correct on a fresh device (today unfinished →
+     today's game) and on one where today was already won (today
+     finished → calendar). The registered-card click itself is
+     NOT exercised here: it would navigate the page mid-run, the
+     same reason the gate suite drives requireRegistration
+     directly for Daily dates. */
+  test("Daily.entry", "the Daily entry helper is exposed and frozen", function () {
+    assertTrue(!!Sudoku.DailyEntry, "Sudoku.DailyEntry is exposed by app.js");
+    assertEqual(typeof Sudoku.DailyEntry.destination, "function", "the helper can be asked");
+    assertTrue(Object.isFrozen(Sudoku.DailyEntry), "the exposed helper cannot be rewritten");
+  });
+  test("Daily.entry", "the destination is today's game exactly when today is playable", function () {
+    const destination = Sudoku.DailyEntry.destination();
+    if (Sudoku.Daily.isPlayable(Sudoku.Daily.todayKey())) {
+      assertEqual(destination.type, "daily", "today is unfinished, so Daily goes straight to a game");
+      assertEqual(destination.key, Sudoku.Daily.todayKey(), "and that game is today's");
+    } else {
+      assertEqual(destination.type, "calendar", "today is finished, so Daily opens the calendar");
+      assertEqual(destination.key, undefined, "the calendar destination names no date");
+    }
+  });
+  test("Daily.entry", "a daily destination always names today — never another date", function () {
+    const destination = Sudoku.DailyEntry.destination();
+    if (destination.type !== "daily") return; /* today finished: the branch above pins the calendar form */
+    assertEqual(destination.key, Sudoku.Daily.todayKey());
+    assertFalse(Sudoku.Daily.isDone(destination.key), "a finished today is never dealt again");
+    assertFalse(Sudoku.Daily.isFutureKey(destination.key), "today is never a future date");
+    assertTrue(Sudoku.Daily.isPlayable(destination.key), "the named date can actually be played");
+  });
+  test("Daily.entry", "a calendar destination appears exactly when today is done", function () {
+    const destination = Sudoku.DailyEntry.destination();
+    /* Today is a real, non-future date by construction, so
+       isPlayable(today) fails in exactly one way: today is done.
+       The two forms below are therefore the same fact stated from
+       both sides, and the destination must agree with both. */
+    assertEqual(destination.type === "calendar", Sudoku.Daily.isDone(Sudoku.Daily.todayKey()),
+      "calendar if and only if today is finished");
+    assertEqual(destination.type === "daily", !Sudoku.Daily.isDone(Sudoku.Daily.todayKey()),
+      "today's game if and only if today is not finished");
+  });
+  test("Daily.entry", "each call returns a fresh object — mutating one cannot poison the next tap", function () {
+    const first = Sudoku.DailyEntry.destination();
+    const firstType = first.type, firstKey = first.key;
+    first.type = "bogus";
+    first.key = "not-a-date";
+    const second = Sudoku.DailyEntry.destination();
+    assertTrue(second !== first, "a new object is returned per call");
+    assertEqual(second.type, firstType, "the next destination is unaffected by the mutation");
+    assertEqual(second.key, firstKey);
+  });
+  test("Daily.entry", "repeated calls agree while today's state does not change", function () {
+    const a = Sudoku.DailyEntry.destination();
+    const b = Sudoku.DailyEntry.destination();
+    assertDeepEqual(b, a, "two Daily taps in the same state aim at the same place");
   });
 
   /* ================= Calendar =================

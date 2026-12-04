@@ -21,7 +21,10 @@
        sound at the top right, the game's name, the Daily and
        Practice cards, and Register at the bottom. Tapping Daily
        or Practice is gated on a registered name (app.js) — no
-       name, no play. -->
+       name, no play. The Daily card's href points at the calendar
+       as a fallback, but app.js intercepts the tap: while today
+       is not finished it deals today's game directly, and only
+       once today is finished does the tap open the calendar. -->
   <section class="view" id="view-main">
     <div class="home-tools">
       <button class="icon-btn sound-btn" id="btn-sound" aria-label="Sound">
@@ -193,7 +196,7 @@
         <h2>Unit tests</h2>
         <span class="tests-summary" id="tests-summary">Not run yet</span>
       </div>
-      <p class="tests-note">Solver, puzzle generator, seeded Daily deals, the player register and its gate, the calendar rules, storage, translations and game state — every function, branch and boundary the skills require. UI and CSS are checked on the served build instead.</p>
+      <p class="tests-note">Solver, puzzle generator, seeded Daily deals, the Daily entry rule, the player register and its gate, the calendar rules, storage, translations and game state — every function, branch and boundary the skills require. UI and CSS are checked on the served build instead.</p>
       <button class="tests-run" id="btn-run-tests">Run all tests</button>
       <div class="tests-results" id="tests-results"></div>
     </div>

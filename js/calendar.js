@@ -25,9 +25,12 @@
    dates at once. After a Daily round is completed, its Continue
    button names the previous unpracticed date (setTarget, fed by
    Daily.previousUnfinishedKey in app.js); a plain opening — the
-   menu's Daily card — finds the next date to play on its own.
-   Either way the opening lands on that date's month with its
-   cell highlighted, ready for the player's next tap.
+   menu's Daily card once today is finished (an unfinished today
+   deals its game directly instead, see app.js), a Daily game's
+   back arrow, or a direct #/calendar route — finds the next date
+   to play on its own. Either way the opening lands on that
+   date's month with its cell highlighted, ready for the player's
+   next tap.
 
    The date the player chooses — by tapping a day cell — is kept
    for the whole visit: its cell stays highlighted ("chosen")
@@ -68,8 +71,9 @@
      pendingTargetKey, and the next showCalendar consumes it —
      landing on that date's month and marking its cell with the
      "suggested" class (suggestedKey) so the player can tap it
-     next. A plain opening (the menu's Daily card) names no
-     target: showCalendar then finds the next date to play itself
+     next. A plain opening (the menu's Daily card once today is
+     finished, a back arrow, or a direct route) names no target:
+     showCalendar then finds the next date to play itself
      — today, or the previous unpracticed date once today is
      finished — by the landing order in showCalendar below. */
   let suggestedKey = null;
@@ -253,10 +257,12 @@
         and only once today is finished, the nearest earlier
         unfinished day before today. It lands on that date's month
         and highlights it the same "suggested" way. This is what a
-        plain opening — tapping the menu's Daily card — does, so
-        the next day to play is offered without the player hunting
-        for it, and exactly one date is ever highlighted: never
-        today and an earlier day at once.
+        plain opening does (the menu's Daily card reaches the
+        calendar only once today is finished — before that it
+        deals today's game directly), so the next day to play is
+        offered without the player hunting for it, and exactly one
+        date is ever highlighted: never today and an earlier day
+        at once.
      4. Failing all that — today finished and every earlier day
         finished too, or a chosen date that is finished with
         nothing left to suggest — the chosen date's month when
