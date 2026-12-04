@@ -70,7 +70,7 @@
    example puzzle below and its well-known solution. No personal
    identifier appears in any test.
 
-   Safety of running the suite on the live page: state tests build
+   Safety of running the suite: state tests build
    their OWN game instances with a silent mock audio engine, so the
    player's game on screen is never touched. The suite saves and
    restores every real localStorage key it could disturb (language,
@@ -1770,12 +1770,13 @@
   });
 
   /* ================= Nav ================= */
-  test("Nav", "the route table maps the three views and falls back to the menu", function () {
+  test("Nav", "the route table maps the four views and falls back to the menu", function () {
     assertEqual(Sudoku.Nav.routeForHash(""), "main");
     assertEqual(Sudoku.Nav.routeForHash("#"), "main");
     assertEqual(Sudoku.Nav.routeForHash("#/"), "main");
     assertEqual(Sudoku.Nav.routeForHash("#/game"), "game");
     assertEqual(Sudoku.Nav.routeForHash("#/calendar"), "calendar");
+    assertEqual(Sudoku.Nav.routeForHash("#/tests"), "tests", "the suite lives behind its own route");
     assertEqual(Sudoku.Nav.routeForHash("#/bogus"), "main", "an unknown hash names no view outside the table");
     assertEqual(Sudoku.Nav.routeForHash("#/game/extra"), "main");
     assertEqual(Sudoku.Nav.routeForHash(null), "main");
@@ -1902,16 +1903,29 @@
     setTimeout(function () { renderReport(runAll()); }, 30);
   }
 
+  /* The suite runs once per page load, the first time the #/tests
+     view is shown; after that the Run button re-runs it on demand.
+     A plain page load on the menu, calendar or game never runs it:
+     players should never see test cases. */
+  let hasRun = false;
+  function runOnFirstShow() {
+    if (hasRun) return;
+    hasRun = true;
+    runAndRender();
+  }
+
   Sudoku.Tests = Object.freeze({
     count: registry.length,
     all: registry,
     runAll: runAll,
-    runAndRender: runAndRender
+    runAndRender: runAndRender,
+    runOnFirstShow: runOnFirstShow
   });
 
   const runBtn = document.getElementById("btn-run-tests");
   if (runBtn) runBtn.addEventListener("click", runAndRender);
-  /* Run once on load so the panel never sits at "not run yet" — the
-     point of the suite is that its result is visible, not promised. */
-  if (document.getElementById("tests-results")) setTimeout(runAndRender, 400);
+  /* A page opened straight at #/tests: nav.js routed there before
+     this file loaded, so its show hook could not call
+     runOnFirstShow — check the current view here and run now. */
+  if (Sudoku.Nav && Sudoku.Nav.currentView() === "tests") runOnFirstShow();
 })();

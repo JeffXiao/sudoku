@@ -187,10 +187,22 @@
     <div class="continue-row hidden" id="continue-row">
       <button class="primary-btn" id="btn-continue" data-i18n="continueBtn">Continue</button>
     </div>
+  </section>
 
-    <!-- Unit tests: the logic suite (js/tests.js) runs on load
-         and on demand. It builds its own game instances with a silent
-         mock audio engine, so running it never touches the game above. -->
+  <!-- ============ unit tests (#/tests) ============
+       The logic suite (js/tests.js) lives behind its own
+       route, the way the math crossword game keeps it: nothing on
+       the landing page or in the game links here or shows it, and
+       nav.js only opens this view for the #/tests hash. The suite
+       runs the first time this view opens (tests.js), never on a
+       normal page load, so players never see test cases. -->
+  <section class="view hidden" id="view-tests">
+    <div class="view-bar">
+      <a class="back-link" href="#/" aria-label="Back to menu">
+        <svg class="ic" aria-hidden="true"><use href="assets/icons/sprite.svg#back"></use></svg>
+      </a>
+    </div>
+
     <div class="tests-card" id="tests-card">
       <div class="tests-head">
         <h2>Unit tests</h2>

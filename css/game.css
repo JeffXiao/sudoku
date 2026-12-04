@@ -178,7 +178,8 @@ body.dragging *{cursor:grabbing !important;}
 .lang-item .lang-check{width:16px; flex:none; color:var(--accent); font-weight:500; visibility:hidden;}
 .lang-item[aria-checked="true"] .lang-check{visibility:visible;}
 
-/* unit-test panel (tests.js renders into it; logic tests only) */
+/* unit-test panel — lives only in the #/tests view (tests.js
+   renders into it; logic tests only) */
 .tests-card{background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:16px; box-shadow:var(--shadow);}
 .tests-head{display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;}
 .tests-head h2{font-size:19px; font-weight:500; margin:0;}
@@ -195,8 +196,8 @@ body.dragging *{cursor:grabbing !important;}
 .tests-row-bad{color:var(--err);}
 .tests-row-bad .tests-mark{color:var(--err);}
 
-/* ---------- shell views (landing / calendar / game) ----------
-   nav.js switches the three views by toggling .hidden on the
+/* ---------- shell views (landing / calendar / game / tests) ----
+   nav.js switches the four views by toggling .hidden on the
    sections; each view lays its children out like the wrap does. */
 .hidden{display:none !important;}
 .view{display:flex; flex-direction:column; gap:12px;}

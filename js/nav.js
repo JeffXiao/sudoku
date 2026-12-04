@@ -2,20 +2,24 @@
 /* =====================================================================
    nav.js — shell navigation.
 
-   The page hosts three views in one document — the landing menu,
-   the Daily calendar, and the game — and hash routes pick the
-   view: #/ -> menu, #/calendar -> calendar, #/game -> game, so
-   the browser back button walks the same path the menu cards
-   take. The game itself is booted lazily (Sudoku.bootGame,
-   defined in app.js) the first time its view opens, so its timer
-   only starts once the board is actually on screen — a player
-   sitting on the landing page is not racing a hidden clock.
+   The page hosts four views in one document — the landing menu,
+   the Daily calendar, the game, and the unit-test suite — and
+   hash routes pick the view: #/ -> menu, #/calendar -> calendar,
+   #/game -> game, #/tests -> tests, so the browser back button
+   walks the same path the menu cards take. The tests view is
+   deliberately unlinked: nothing on the landing page or in the
+   game points at it, so players only ever reach it by opening
+   #/tests directly. The game itself is booted lazily
+   (Sudoku.bootGame, defined in app.js) the first time its view
+   opens, so its timer only starts once the board is actually on
+   screen — a player sitting on the landing page is not racing a
+   hidden clock.
    ===================================================================== */
 (function () {
   const Sudoku = window.Sudoku = window.Sudoku || {};
 
-  const VIEWS = { main: "view-main", calendar: "view-calendar", game: "view-game" };
-  const ROUTES = { "": "main", "/": "main", "/game": "game", "/calendar": "calendar" };
+  const VIEWS = { main: "view-main", calendar: "view-calendar", game: "view-game", tests: "view-tests" };
+  const ROUTES = { "": "main", "/": "main", "/game": "game", "/calendar": "calendar", "/tests": "tests" };
 
   let currentView = null;
   let gameBooted = false;
@@ -69,6 +73,11 @@
       if (section) section.classList.toggle("hidden", key !== name);
     });
     if (name === "calendar" && Sudoku.CalendarView) Sudoku.CalendarView.showCalendar();
+    /* The test suite runs the first time its view opens (and only
+       then): tests.js loads after this file, so on a page opened
+       straight at #/tests the hook is not there yet — tests.js
+       checks the current view itself once it loads. */
+    if (name === "tests" && Sudoku.Tests && Sudoku.Tests.runOnFirstShow) Sudoku.Tests.runOnFirstShow();
     if (name === "game") {
       if (!gameBooted) {
         gameBooted = true;
